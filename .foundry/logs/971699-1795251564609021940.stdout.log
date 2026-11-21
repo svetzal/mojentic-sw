@@ -1,0 +1,38 @@
+Building for production...
+[Computing dependencies]
+[Constructing description]
+[Pre-planning 1 / 1053]
+[Planning deferred tasks]
+[Constructing 2022 / 2080]
+[3 / 74] Logging
+[7 / 79] Logging
+[14 / 84] Mojentic
+[15 / 80]
+[35 / 123] WebSearch-product
+[42 / 130] SimpleLLM-product
+[46 / 130] RecoveryExample-product
+[46 / 130] SolverChatSession-product
+[50 / 130] SimpleTool-product
+[54 / 130] Streaming-product
+[58 / 130] TracerDemo-product
+[66 / 132] ImageAnalysis-product
+[71 / 133] FileTool-product
+[72 / 134] EphemeralTaskManagerExample-product
+[78 / 136] CodingFileTool-product
+[87 / 139] BrokerExamples-product
+[97 / 143] AsyncDispatcherExample-product
+[99 / 144] EphemeralTaskManagerExample-product
+[101 / 143] AnthropicSimple-product
+[106 / 144] AskUser-product
+[111 / 144] BrokerExamples-product
+[116 / 144] RealtimeToolCall-product
+[120 / 144] ReAct-product
+[122 / 144] SimpleLLM-product
+[126 / 144] RealtimeToolCall-product
+[131 / 144] OMLXChat-product
+[133 / 144] ChatSessionExample-product
+[139 / 144] ChatSessionWithTool-product
+[144 / 144]
+[144 / 144] BrokerExamples-product
+[144 / 144] AnthropicSimple-product
+Build complete! (39.88 secs)
