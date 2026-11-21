@@ -12,6 +12,9 @@ move independently.
 
 ### Changed
 
+- Update the `swift-log` lockfile pin from 1.17.0 to 1.17.2 (manifest
+  constraint unchanged). Refresh the `Package.resolved` hash in the
+  context-window and request-fidelity contract manifests.
 - Update the `swift-log` lockfile pin from 1.16.2 to 1.17.0 (manifest
   constraint unchanged). Refresh the `Package.resolved` hash in the
   context-window and request-fidelity contract manifests.
