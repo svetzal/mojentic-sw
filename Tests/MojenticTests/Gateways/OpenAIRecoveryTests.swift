@@ -207,6 +207,6 @@ struct OpenAIRecoveryTests {
         ).objectValue
         #expect(fields == original)
         #expect(fields?[model == "o3" ? "max_completion_tokens" : "max_tokens"] == 17)
-        #expect(fields?["reasoning_effort"] == (model == "o3" ? "high" : nil))
+        #expect(fields?["reasoning_effort"] == "high")
     }
 }

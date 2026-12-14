@@ -46,8 +46,6 @@ public struct OpenAIModelCapabilities: Sendable, Hashable {
     public let supportsCompletionsApi: Bool
     /// Whether the model is served by the Responses API (`/responses`).
     public let supportsResponsesApi: Bool
-    /// Whether the model accepts the `reasoning_effort` parameter.
-    public let supportsReasoningEffort: Bool
 
     /// Construct a capability record.
     ///
@@ -64,7 +62,6 @@ public struct OpenAIModelCapabilities: Sendable, Hashable {
     ///   - supportsChatApi: Whether the model is served by Chat Completions.
     ///   - supportsCompletionsApi: Whether the model is served by legacy Completions.
     ///   - supportsResponsesApi: Whether the model is served by the Responses API.
-    ///   - supportsReasoningEffort: Whether the model accepts `reasoning_effort`.
     public init(
         modelType: OpenAIModelType,
         supportsTools: Bool = true,
@@ -77,7 +74,6 @@ public struct OpenAIModelCapabilities: Sendable, Hashable {
         supportsChatApi: Bool = true,
         supportsCompletionsApi: Bool = false,
         supportsResponsesApi: Bool = false,
-        supportsReasoningEffort: Bool = false,
     ) {
         self.modelType = modelType
         self.supportsTools = supportsTools
@@ -90,7 +86,6 @@ public struct OpenAIModelCapabilities: Sendable, Hashable {
         self.supportsChatApi = supportsChatApi
         self.supportsCompletionsApi = supportsCompletionsApi
         self.supportsResponsesApi = supportsResponsesApi
-        self.supportsReasoningEffort = supportsReasoningEffort
     }
 
     /// JSON request key the model uses for its output-token limit.
@@ -124,14 +119,12 @@ public struct OpenAIModelCapabilities: Sendable, Hashable {
 
 /// Registry of well-known OpenAI model IDs and their capabilities.
 ///
-/// Used by ``OpenAIGateway`` to decide per-model request shaping (token
-/// parameter name, temperature handling, reasoning effort routing, API
-/// endpoint selection). Lookups fall back to coarse substring pattern
-/// matching when an explicit entry isn't registered — pattern matching
-/// warns and infers a sensible default; it never throws.
+/// ``OpenAIGateway`` uses it to shape Chat Completions requests: the token
+/// parameter name, the temperature handling and the structured-output format.
+/// Only exact entries count. A model's name never implies a capability, so an
+/// unregistered model gets the chat defaults, including `max_tokens`.
 public struct OpenAIModelRegistry: Sendable {
     private let entries: [String: OpenAIModelCapabilities]
-    private let patterns: [(String, OpenAIModelType)]
     private let logger = Logger(label: "mojentic.gateway.openai.registry")
 
     /// Shared registry initialised with the default model set.
@@ -149,16 +142,6 @@ public struct OpenAIModelRegistry: Sendable {
         Self.registerGpt54PlusModels(into: &registry)
 
         entries = registry
-        // Order matters: longer / more-specific gpt-5.x prefixes are checked
-        // before the bare `gpt-5` prefix so a future snapshot still resolves
-        // to a reasoning profile.
-        patterns = [
-            ("o1", .reasoning), ("o3", .reasoning), ("o4", .reasoning), ("gpt-5.5", .reasoning),
-            ("gpt-5.4", .reasoning), ("gpt-5.3", .reasoning), ("gpt-5.2", .reasoning),
-            ("gpt-5.1", .reasoning), ("gpt-5", .reasoning), ("gpt-4", .chat), ("gpt-4.1", .chat),
-            ("gpt-3.5", .chat), ("chatgpt", .chat), ("text-embedding", .embedding),
-            ("text-moderation", .moderation),
-        ]
     }
 
     // MARK: - Catalog construction
@@ -218,7 +201,6 @@ public struct OpenAIModelRegistry: Sendable {
                 supportsChatApi: !isResponsesOnly,
                 supportsCompletionsApi: isBothEndpoint,
                 supportsResponsesApi: isResponsesOnly,
-                supportsReasoningEffort: true,
             )
         }
     }
@@ -293,7 +275,6 @@ public struct OpenAIModelRegistry: Sendable {
                 supportsChatApi: true,
                 supportsCompletionsApi: bothEndpointModels.contains(model),
                 supportsResponsesApi: false,
-                supportsReasoningEffort: false,
             )
         }
     }
@@ -320,7 +301,6 @@ public struct OpenAIModelRegistry: Sendable {
                 supportsChatApi: !isInstruct,
                 supportsCompletionsApi: isInstruct,
                 supportsResponsesApi: false,
-                supportsReasoningEffort: false,
             )
         }
     }
@@ -342,7 +322,6 @@ public struct OpenAIModelRegistry: Sendable {
                 supportsChatApi: false,
                 supportsCompletionsApi: false,
                 supportsResponsesApi: false,
-                supportsReasoningEffort: false,
             )
         }
     }
@@ -361,7 +340,6 @@ public struct OpenAIModelRegistry: Sendable {
             supportsChatApi: false,
             supportsCompletionsApi: true,
             supportsResponsesApi: false,
-            supportsReasoningEffort: false,
         )
         registry["davinci-002"] = OpenAIModelCapabilities(
             modelType: .chat,
@@ -375,7 +353,6 @@ public struct OpenAIModelRegistry: Sendable {
             supportsChatApi: false,
             supportsCompletionsApi: true,
             supportsResponsesApi: false,
-            supportsReasoningEffort: false,
         )
         registry["gpt-5.1-codex-mini"] = OpenAIModelCapabilities(
             modelType: .reasoning,
@@ -389,7 +366,6 @@ public struct OpenAIModelRegistry: Sendable {
             supportsChatApi: false,
             supportsCompletionsApi: true,
             supportsResponsesApi: false,
-            supportsReasoningEffort: true,
         )
         registry["codex-mini-latest"] = OpenAIModelCapabilities(
             modelType: .reasoning,
@@ -403,7 +379,6 @@ public struct OpenAIModelRegistry: Sendable {
             supportsChatApi: false,
             supportsCompletionsApi: false,
             supportsResponsesApi: true,
-            supportsReasoningEffort: true,
         )
     }
 
@@ -434,12 +409,11 @@ public struct OpenAIModelRegistry: Sendable {
                 supportsChatApi: true,
                 supportsCompletionsApi: false,
                 supportsResponsesApi: true,
-                supportsReasoningEffort: true,
             )
         }
     }
 
-    /// Look up an exact catalog entry without the request-shaping pattern fallback.
+    /// Return the context window of a registered model, or `nil` for any other model.
     public func modelContextWindow(model: String) -> ModelContextWindow? {
         guard let maximum = entries[model]?.maxContextTokens, maximum > 0 else { return nil }
         return ModelContextWindow(maxContextTokens: maximum, field: "registry")
@@ -449,9 +423,8 @@ public struct OpenAIModelRegistry: Sendable {
 
     /// Look up capabilities for `model`.
     ///
-    /// Falls back to a sensible default based on coarse substring pattern
-    /// matching when the model is not explicitly registered. Pattern matching
-    /// logs a warning and infers a profile — it never throws.
+    /// An unregistered model gets the chat defaults with unknown token limits,
+    /// and a warning in the log.
     ///
     /// - Parameter model: The OpenAI model identifier.
     /// - Returns: The capabilities for the model.
@@ -460,29 +433,17 @@ public struct OpenAIModelRegistry: Sendable {
             return direct
         }
 
-        let lowered = model.lowercased()
-        for (pattern, modelType) in patterns where lowered.contains(pattern) {
-            logger.warning(
-                "Using pattern matching for unknown model",
-                metadata: [
-                    "model": .string(model), "pattern": .string(pattern),
-                    "inferred": .string(modelType.rawValue),
-                ],
-            )
-            return defaultCapabilities(for: modelType)
-        }
-
         logger.warning(
             "Unknown model, defaulting to chat model capabilities",
             metadata: ["model": .string(model)],
         )
-        return defaultCapabilities(for: .chat)
+        return OpenAIModelCapabilities(modelType: .chat)
     }
 
-    /// Whether `model` resolves to a reasoning-family model.
+    /// Whether `model` is registered as a reasoning model.
     ///
     /// - Parameter model: The OpenAI model identifier.
-    /// - Returns: `true` when the model is (or infers to) a reasoning model.
+    /// - Returns: `true` only for a registered reasoning model.
     public func isReasoningModel(_ model: String) -> Bool {
         capabilities(for: model).modelType == .reasoning
     }
@@ -490,70 +451,5 @@ public struct OpenAIModelRegistry: Sendable {
     /// All explicitly registered model identifiers.
     public var registeredModels: [String] {
         Array(entries.keys)
-    }
-
-    private func defaultCapabilities(for modelType: OpenAIModelType) -> OpenAIModelCapabilities {
-        switch modelType {
-        case .reasoning:
-            OpenAIModelCapabilities(
-                modelType: .reasoning,
-                supportsTools: false,
-                supportsStreaming: false,
-                supportsVision: false,
-                supportsJSONSchema: true,
-                maxContextTokens: nil,
-                maxOutputTokens: nil,
-                supportedTemperatures: nil,
-                supportsChatApi: true,
-                supportsCompletionsApi: false,
-                supportsResponsesApi: false,
-                supportsReasoningEffort: true,
-            )
-        case .chat:
-            OpenAIModelCapabilities(
-                modelType: .chat,
-                supportsTools: true,
-                supportsStreaming: true,
-                supportsVision: false,
-                supportsJSONSchema: true,
-                maxContextTokens: nil,
-                maxOutputTokens: nil,
-                supportedTemperatures: nil,
-                supportsChatApi: true,
-                supportsCompletionsApi: false,
-                supportsResponsesApi: false,
-                supportsReasoningEffort: false,
-            )
-        case .embedding:
-            OpenAIModelCapabilities(
-                modelType: .embedding,
-                supportsTools: false,
-                supportsStreaming: false,
-                supportsVision: false,
-                supportsJSONSchema: false,
-                maxContextTokens: nil,
-                maxOutputTokens: nil,
-                supportedTemperatures: nil,
-                supportsChatApi: false,
-                supportsCompletionsApi: false,
-                supportsResponsesApi: false,
-                supportsReasoningEffort: false,
-            )
-        case .moderation:
-            OpenAIModelCapabilities(
-                modelType: .moderation,
-                supportsTools: false,
-                supportsStreaming: false,
-                supportsVision: false,
-                supportsJSONSchema: false,
-                maxContextTokens: nil,
-                maxOutputTokens: nil,
-                supportedTemperatures: nil,
-                supportsChatApi: false,
-                supportsCompletionsApi: false,
-                supportsResponsesApi: false,
-                supportsReasoningEffort: false,
-            )
-        }
     }
 }

@@ -20,6 +20,11 @@ public enum ReasoningEffort: String, Sendable, Codable, Hashable, CaseIterable {
         default: .string(rawValue)
         }
     }
+
+    /// The effort name that OpenAI uses on both of its completion APIs.
+    var openAIValue: JSONValue {
+        self == .disabled ? "none" : .string(rawValue)
+    }
 }
 
 /// Caller-selected capabilities; model names never select a profile implicitly.
@@ -83,7 +88,11 @@ public struct CompletionConfig: Sendable, Codable, Hashable {
     /// `nil` defers to the provider default.
     public var topP: Double?
 
-    /// Reasoning-effort hint for models that support extended thinking.
+    /// Reasoning control, sent as the provider's own equivalent; `nil` sends nothing.
+    ///
+    /// The gateway never drops or replaces a control. One without an equivalent at
+    /// the provider fails before the request, and a model that does not support a
+    /// control returns the provider's own error.
     public var reasoning: ReasoningEffort?
 
     /// Explicit model capabilities, selected by the caller.
@@ -151,13 +160,23 @@ extension CompletionConfig {
         responseFormat = try values.decodeIfPresent(ResponseFormat.self, forKey: .responseFormat)
     }
 
+    /// Reject the reasoning controls that a provider has no equivalent for, before dispatch.
     func validateReasoning(provider: String, messages: [LLMMessage]) throws {
-        if provider != "ollama", provider != "omlx" {
+        switch provider {
+        case "ollama", "omlx":
+            break
+        case "openai":
+            // OpenAI has effort levels only. It has no plain "enabled", and it never
+            // accepts readable reasoning in the history.
+            guard reasoning != .enabled, reasoningProfile == nil, !retainThinking,
+                messages.allSatisfy({ $0.thinking == nil })
+            else { throw Self.unsupportedReasoning(provider) }
+            return
+        default:
             if reasoningProfile != nil || retainThinking || reasoning == .disabled
                 || reasoning == .enabled || reasoning == .xhigh
             {
-                throw MojenticError.invalidArgument(
-                    message: "Native reasoning controls unsupported by \(provider)")
+                throw Self.unsupportedReasoning(provider)
             }
             return
         }
@@ -172,5 +191,9 @@ extension CompletionConfig {
                 throw MojenticError.invalidArgument(message: "Native history unsupported by selected profile")
             }
         }
+    }
+
+    private static func unsupportedReasoning(_ provider: String) -> MojenticError {
+        .invalidArgument(message: "Native reasoning controls unsupported by \(provider)")
     }
 }

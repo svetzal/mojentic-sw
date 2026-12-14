@@ -24,7 +24,6 @@ struct OpenAIModelRegistryTests {
         let capabilities = OpenAIModelRegistry.shared.capabilities(for: "o3-mini")
         #expect(capabilities.modelType == .reasoning)
         #expect(!capabilities.supportsTemperatureControl)
-        #expect(capabilities.supportsReasoningEffort)
         #expect(capabilities.tokenLimitParameter == "max_completion_tokens")
         #expect(capabilities.maxContextTokens == 128_000)
         #expect(capabilities.maxOutputTokens == 32768)
@@ -33,21 +32,21 @@ struct OpenAIModelRegistryTests {
         #expect(!capabilities.supportsTemperature(0.5))
     }
 
-    @Test("unknown models fall back via pattern matching")
-    func patternFallback() {
-        let capabilities = OpenAIModelRegistry.shared.capabilities(for: "gpt-4o-2099-12-31")
-        #expect(capabilities.modelType == .chat)
-        let reasoning = OpenAIModelRegistry.shared.capabilities(for: "o1-future-variant")
-        #expect(reasoning.modelType == .reasoning)
-    }
-
-    @Test("pattern fallback yields nil token limits and never throws")
-    func patternFallbackTokenLimits() {
-        let capabilities = OpenAIModelRegistry.shared.capabilities(for: "totally-made-up-model")
-        // No pattern match: defaults to chat with unknown limits.
-        #expect(capabilities.modelType == .chat)
+    @Test(
+        "an unregistered model gets the chat defaults, whatever its name contains",
+        arguments: [
+            "totally-made-up-model", "o1-future-variant", "o3-mini-2099-01-01", "o4-next", "gpt-5.5-future",
+            "gpt-5-2099-01-01", "text-moderation-latest",
+        ],
+    )
+    func unregisteredModel(model: String) {
+        let registry = OpenAIModelRegistry.shared
+        let capabilities = registry.capabilities(for: model)
+        #expect(capabilities == OpenAIModelCapabilities(modelType: .chat))
+        #expect(capabilities.tokenLimitParameter == "max_tokens")
         #expect(capabilities.maxContextTokens == nil)
         #expect(capabilities.maxOutputTokens == nil)
+        #expect(!registry.isReasoningModel(model))
     }
 
     @Test(
@@ -66,7 +65,6 @@ struct OpenAIModelRegistryTests {
         #expect(capabilities.supportsVision)
         #expect(capabilities.supportsJSONSchema)
         #expect(!capabilities.supportsTemperatureControl)
-        #expect(capabilities.supportsReasoningEffort)
         #expect(capabilities.tokenLimitParameter == "max_completion_tokens")
         #expect(capabilities.maxOutputTokens == 128_000)
         #expect(capabilities.supportedTemperatures == [1.0])
@@ -83,14 +81,6 @@ struct OpenAIModelRegistryTests {
         #expect(registry.capabilities(for: "gpt-5.5-pro").maxContextTokens == 1_050_000)
         #expect(registry.capabilities(for: "gpt-5.4-mini").maxContextTokens == 400_000)
         #expect(registry.capabilities(for: "gpt-5.4-nano").maxContextTokens == 400_000)
-    }
-
-    @Test("unknown gpt-5.3/5.4/5.5 variants resolve to reasoning via pattern matching")
-    func gpt5xPatternFallback() {
-        for model in ["gpt-5.3-experimental", "gpt-5.4-2099-01-01", "gpt-5.5-future"] {
-            let capabilities = OpenAIModelRegistry.shared.capabilities(for: model)
-            #expect(capabilities.modelType == .reasoning)
-        }
     }
 
     @Test("bare gpt-5 entries carry context, output, and API support data")
@@ -210,18 +200,11 @@ struct OpenAIModelRegistryTests {
         #expect(codexLatest.supportsResponsesApi)
     }
 
-    @Test("text-moderation models infer the moderation type via pattern matching")
-    func moderationPatternFallback() {
-        let capabilities = OpenAIModelRegistry.shared.capabilities(for: "text-moderation-latest")
-        #expect(capabilities.modelType == .moderation)
-    }
-
-    @Test("isReasoningModel reflects both registered and pattern-matched models")
+    @Test("isReasoningModel reflects registered models")
     func isReasoningModelHelper() {
         let registry = OpenAIModelRegistry.shared
         #expect(registry.isReasoningModel("o3-mini"))
         #expect(registry.isReasoningModel("gpt-5.5-pro"))
-        #expect(registry.isReasoningModel("o1-future-variant"))
         #expect(!registry.isReasoningModel("gpt-4o"))
         #expect(!registry.isReasoningModel("text-embedding-3-small"))
     }
@@ -234,7 +217,6 @@ struct OpenAIModelRegistryTests {
         #expect(models.contains("gpt-4o"))
         #expect(models.contains("text-embedding-3-small"))
         #expect(models.contains("babbage-002"))
-        // Pattern-only inferred models are not in the explicit catalog.
         #expect(!models.contains("totally-made-up-model"))
     }
 

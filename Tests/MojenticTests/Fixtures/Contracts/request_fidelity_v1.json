@@ -6,9 +6,10 @@
       "model": "gpt-4o",
       "explicit": false,
       "reasoning": true,
-      "expected": {},
-      "id": "openai/gpt-4o/default",
-      "warning": "Dropping reasoning effort unsupported by model gpt-4o"
+      "expected": {
+        "reasoning_effort": "high"
+      },
+      "id": "openai/gpt-4o/default"
     },
     {
       "model": "gpt-4o",
@@ -17,10 +18,10 @@
       "expected": {
         "max_tokens": 8192,
         "top_p": 0.8,
-        "temperature": 0
+        "temperature": 0,
+        "reasoning_effort": "high"
       },
-      "id": "openai/gpt-4o/explicit",
-      "warning": "Dropping reasoning effort unsupported by model gpt-4o"
+      "id": "openai/gpt-4o/explicit"
     },
     {
       "model": "o3",
@@ -47,9 +48,10 @@
       "model": "gpt-4o-search-preview",
       "explicit": false,
       "reasoning": true,
-      "expected": {},
-      "id": "openai/gpt-4o-search-preview/default",
-      "warning": "Dropping reasoning effort unsupported by model gpt-4o-search-preview"
+      "expected": {
+        "reasoning_effort": "high"
+      },
+      "id": "openai/gpt-4o-search-preview/default"
     },
     {
       "model": "gpt-4o-search-preview",
@@ -57,10 +59,10 @@
       "reasoning": true,
       "expected": {
         "max_tokens": 8192,
-        "top_p": 0.8
+        "top_p": 0.8,
+        "reasoning_effort": "high"
       },
-      "id": "openai/gpt-4o-search-preview/explicit",
-      "warning": "Dropping reasoning effort unsupported by model gpt-4o-search-preview"
+      "id": "openai/gpt-4o-search-preview/explicit"
     }
   ],
   "anthropic_cases": [

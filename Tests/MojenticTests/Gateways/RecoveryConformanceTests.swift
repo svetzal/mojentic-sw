@@ -57,7 +57,7 @@ struct RecoveryConformanceTests {
         } else if boundary.omlx {
             #expect(fields?["temperature"] == 0.25)
             #expect(fields?["max_tokens"] == 123)
-            #expect(fields?["reasoning_effort"] == (boundary.openAI ? nil : "high"))
+            #expect(fields?["reasoning_effort"] == "high")
             if boundary.structured {
                 #expect(fields?["response_format"] != nil)
             }

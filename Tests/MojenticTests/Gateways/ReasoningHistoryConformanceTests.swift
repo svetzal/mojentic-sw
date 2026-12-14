@@ -40,6 +40,8 @@ struct ReasoningHistoryConformanceTests {
 
     @Test(arguments: RecoveryStatusBoundary.all)
     func populatedHistoryAcrossPublicRetryBoundaries(_ boundary: RecoveryStatusBoundary) async throws {
+        // OpenAI rejects readable reasoning before dispatch; see OpenAIReasoningEffortTests.
+        let populated = !boundary.provider.openAI
         let failed = RecoveryReply(status: 503, body: "original failure é猫")
         let success = try reasoningReply(boundary)
         let server = try InProcessHTTPFixture(replies: [failed, success])
@@ -60,10 +62,10 @@ struct ReasoningHistoryConformanceTests {
             gateway: boundary.provider.gateway(
                 server,
                 policy: policy),
-            messages: reasoningHistory(populated: true),
+            messages: reasoningHistory(populated: populated),
         )
         let identities = try assertStatusWires(recorder, server: server, replies: [failed, success])
-        try assertReasoningSocketHistory(server, provider: boundary.provider, populated: true)
+        try assertReasoningSocketHistory(server, provider: boundary.provider, populated: populated)
         let events = recorder.events.withLock { $0 }
         #expect(
             events.map(\.transition.rawValue) == [
@@ -92,6 +94,7 @@ struct ReasoningHistoryConformanceTests {
     func legacyAndNilHistoryStayCompatible(
         _ boundary: RecoveryStatusBoundary, _ populated: Bool,
     ) async throws {
+        let populated = populated && !boundary.provider.openAI
         let server = try InProcessHTTPFixture(replies: [reasoningReply(boundary)])
         try await invokeReasoningHistory(
             boundary,

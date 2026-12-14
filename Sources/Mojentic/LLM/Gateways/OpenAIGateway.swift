@@ -1,5 +1,4 @@
 import Foundation
-import Logging
 
 #if canImport(FoundationNetworking)
     import FoundationNetworking
@@ -8,8 +7,7 @@ import Logging
 /// Gateway for the OpenAI Chat Completions API.
 ///
 /// Targets the `/v1/chat/completions` endpoint. Per-model request shaping
-/// (token parameter name, temperature handling, reasoning effort routing,
-/// `response_format` shape) is driven by ``OpenAIModelRegistry``. The
+/// (token parameter name, temperature handling, `response_format` shape) is driven by ``OpenAIModelRegistry``. The
 /// Responses API is intentionally out of scope for Phase 2 — see
 /// `SWIFT.md` for the long-term plan; consumers needing it today should
 /// reach for raw `URLSession`.
@@ -23,7 +21,6 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
     private let client: HTTPClient
     private let lineTransport: any LineStreamingTransport
     private let registry: OpenAIModelRegistry
-    private let logger: Logger
 
     /// Default OpenAI v1 base URL (`https://api.openai.com/v1`).
     public static let defaultBaseURL: URL = {
@@ -77,7 +74,6 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         self.lineTransport = lineTransport
         self.recovery = recovery
         self.registry = registry
-        logger = Logger(label: "mojentic.gateway.openai")
     }
 
     // MARK: - LLMGateway
@@ -413,11 +409,8 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         if let maxTokens = config.maxTokens {
             dict[capabilities.tokenLimitParameter] = .integer(maxTokens)
         }
-        if config.reasoning != nil, !capabilities.supportsReasoningEffort {
-            logger.warning("Dropping reasoning effort unsupported by model \(model)")
-        }
-        if capabilities.supportsReasoningEffort, let effort = config.reasoning {
-            dict["reasoning_effort"] = .string(effort.rawValue)
+        if let effort = config.reasoning {
+            dict["reasoning_effort"] = effort.openAIValue
         }
         if let format = responseFormat {
             dict["response_format"] = format

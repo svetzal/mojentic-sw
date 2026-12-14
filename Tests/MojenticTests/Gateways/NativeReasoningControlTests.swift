@@ -96,24 +96,26 @@ struct NativeReasoningControlTests {
             server,
             policy: recoveryPolicy(RecoveryRecorder()))
         let configs: [CompletionConfig] =
-            boundary.openAI || boundary.anthropic
-            ? [
-                .init(reasoning: .disabled), .init(reasoning: .enabled), .init(reasoning: .xhigh),
-                .init(retainThinking: true), .init(reasoningProfile: .qwen38),
-            ]
-            : [
-                .init(
-                    reasoning: .high,
-                    reasoningProfile: .qwen38),
-                .init(
-                    reasoning: .enabled,
-                    reasoningProfile: .qwen38),
-                .init(
-                    reasoningProfile: .init(
-                        supportedEfforts: [.enabled],
-                        supportsHistory: false),
-                    retainThinking: true),
-            ]
+            boundary.openAI
+            ? [.init(reasoning: .enabled), .init(retainThinking: true), .init(reasoningProfile: .qwen38)]
+            : boundary.anthropic
+                ? [
+                    .init(reasoning: .disabled), .init(reasoning: .enabled), .init(reasoning: .xhigh),
+                    .init(retainThinking: true), .init(reasoningProfile: .qwen38),
+                ]
+                : [
+                    .init(
+                        reasoning: .high,
+                        reasoningProfile: .qwen38),
+                    .init(
+                        reasoning: .enabled,
+                        reasoningProfile: .qwen38),
+                    .init(
+                        reasoningProfile: .init(
+                            supportedEfforts: [.enabled],
+                            supportsHistory: false),
+                        retainThinking: true),
+                ]
         for config in configs {
             await #expect(throws: MojenticError.self) {
                 _ = try await gateway.complete(

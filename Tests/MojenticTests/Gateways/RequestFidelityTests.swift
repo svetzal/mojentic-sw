@@ -9,21 +9,8 @@ struct RequestFidelityTests {
         try await verifyRequestShapes(modelFilter: "o3")
     }
 
-    @Test func unsupportedReasoningIsDropped() async throws {
-        _ = RequestFidelityLogCapture.install
-        RequestFidelityLogCapture.entries.withLock { $0.removeAll() }
-        try await RequestFidelityLogCapture.$recording.withValue(true) {
-            try await verifyRequestShapes(modelFilter: "gpt-4o")
-        }
-        let rows = try requestFidelityRows("cases").filter { $0.objectValue?["model"] == "gpt-4o" }
-        let expected = try #require(rows.first?.objectValue?["warning"]?.stringValue)
-        let warnings = RequestFidelityLogCapture.entries.withLock { entries in
-            entries.filter {
-                $0.label == "mojentic.gateway.openai" && $0.level == .warning
-                    && $0.message == expected
-            }
-        }
-        #expect(warnings.count == 2, "Each default/explicit request must warn when dropping reasoning")
+    @Test func reasoningIsSentWhenTheRegistryKnowsAChatModel() async throws {
+        try await verifyRequestShapes(modelFilter: "gpt-4o")
     }
 
     @Test func forbiddenTemperatureIsOmitted() async throws {
