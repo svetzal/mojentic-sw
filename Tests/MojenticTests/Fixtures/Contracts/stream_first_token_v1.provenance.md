@@ -27,8 +27,8 @@ The source implementation still uses a production monotonic clock by default.
 
 The binding owner decision extends this local executable catalog with Anthropic
 start, fragment, terminal and expected tool records. Initial `tool_use.input: {}`
-does not start timing; the first nonempty fragment does. Successful zero-argument
-calls without fragments retain duration and omit both first-token fields.
+does not start timing; the first nonempty fragment does. A call without arguments
+has no fragments, and counts as the first token when its block completes (4.0.0).
 `FirstTokenAnthropicTests.initialObjectWaitsForFragment` derives its wire frames and expected tool identity/arguments from
 these same records. The tests exercise ordinary and opted-in recovery public APIs.
 The network-only packaged consumer was removed; no current paired external

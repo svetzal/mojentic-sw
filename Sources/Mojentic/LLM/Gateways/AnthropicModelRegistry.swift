@@ -6,18 +6,11 @@ public struct AnthropicModelCapabilities: Sendable, Hashable {
     public let supportsTools: Bool
     /// Whether the model accepts inline image content.
     public let supportsVision: Bool
-    /// Whether the model accepts the `thinking` field (extended thinking).
-    public let supportsExtendedThinking: Bool
 
     /// Construct a capability record.
-    public init(
-        supportsTools: Bool = true,
-        supportsVision: Bool = true,
-        supportsExtendedThinking: Bool = false,
-    ) {
+    public init(supportsTools: Bool = true, supportsVision: Bool = true) {
         self.supportsTools = supportsTools
         self.supportsVision = supportsVision
-        self.supportsExtendedThinking = supportsExtendedThinking
     }
 }
 
@@ -29,38 +22,23 @@ public struct AnthropicModelCapabilities: Sendable, Hashable {
 /// a date suffix (e.g. `claude-3-5-sonnet-20241022`).
 public struct AnthropicModelRegistry: Sendable {
     private let entries: [String: AnthropicModelCapabilities]
-    private let patterns: [(String, AnthropicModelCapabilities)]
+    private let patterns: [String]
 
     /// Shared registry initialised with the default model set.
     public static let shared = AnthropicModelRegistry()
 
     /// Construct the registry with the default known model set.
     public init() {
-        let chatVisionTools = AnthropicModelCapabilities(
-            supportsTools: true,
-            supportsVision: true,
-            supportsExtendedThinking: false,
-        )
-        let reasoning = AnthropicModelCapabilities(
-            supportsTools: true,
-            supportsVision: true,
-            supportsExtendedThinking: true,
-        )
-        var registry: [String: AnthropicModelCapabilities] = [
-            "claude-3-haiku-20240307": chatVisionTools, "claude-3-5-haiku-20241022": chatVisionTools,
-            "claude-3-5-haiku-latest": chatVisionTools, "claude-3-5-sonnet-20240620": chatVisionTools,
-            "claude-3-5-sonnet-20241022": chatVisionTools, "claude-3-5-sonnet-latest": chatVisionTools,
-            "claude-3-opus-20240229": chatVisionTools, "claude-3-opus-latest": chatVisionTools,
-            "claude-3-7-sonnet-latest": reasoning, "claude-haiku-4-5": chatVisionTools,
-            "claude-sonnet-4-5": reasoning, "claude-opus-4-7": reasoning,
+        let known = AnthropicModelCapabilities()
+        let models = [
+            "claude-3-haiku-20240307", "claude-3-5-haiku-20241022", "claude-3-5-haiku-latest",
+            "claude-3-5-sonnet-20240620", "claude-3-5-sonnet-20241022", "claude-3-5-sonnet-latest",
+            "claude-3-opus-20240229", "claude-3-opus-latest", "claude-3-7-sonnet-latest",
+            "claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-7",
         ]
-        // Preserve insertion order for deterministic availableModels() output.
-        entries = registry
-        registry.removeAll(keepingCapacity: false)
+        entries = Dictionary(uniqueKeysWithValues: models.map { ($0, known) })
         patterns = [
-            ("opus-4", reasoning), ("sonnet-4", reasoning), ("haiku-4", chatVisionTools),
-            ("3-7-sonnet", reasoning), ("3-5-sonnet", chatVisionTools), ("3-5-haiku", chatVisionTools),
-            ("3-opus", chatVisionTools), ("3-haiku", chatVisionTools),
+            "opus-4", "sonnet-4", "haiku-4", "3-7-sonnet", "3-5-sonnet", "3-5-haiku", "3-opus", "3-haiku",
         ]
     }
 
@@ -70,15 +48,8 @@ public struct AnthropicModelRegistry: Sendable {
             return direct
         }
         let lowered = model.lowercased()
-        for (pattern, caps) in patterns where lowered.contains(pattern) {
-            return caps
-        }
-        // Conservative default: assume the latest text-only chat capability set.
-        return AnthropicModelCapabilities(
-            supportsTools: true,
-            supportsVision: false,
-            supportsExtendedThinking: false,
-        )
+        // An unrecognised name keeps a conservative text-only default.
+        return AnthropicModelCapabilities(supportsVision: patterns.contains { lowered.contains($0) })
     }
 
     /// Documented maximum output for an exact registered ID or alias.

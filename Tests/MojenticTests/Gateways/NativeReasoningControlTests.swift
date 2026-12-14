@@ -99,10 +99,7 @@ struct NativeReasoningControlTests {
             boundary.openAI
             ? [.init(reasoning: .enabled), .init(retainThinking: true), .init(reasoningProfile: .qwen38)]
             : boundary.anthropic
-                ? [
-                    .init(reasoning: .disabled), .init(reasoning: .enabled), .init(reasoning: .xhigh),
-                    .init(retainThinking: true), .init(reasoningProfile: .qwen38),
-                ]
+                ? [.init(retainThinking: true), .init(reasoningProfile: .qwen38)]
                 : [
                     .init(
                         reasoning: .high,

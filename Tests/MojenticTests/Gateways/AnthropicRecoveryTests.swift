@@ -34,7 +34,8 @@ import Testing
             #expect(headers.allSatisfy { $0.lowercased().contains("x-api-key: credential-sentinel") })
             #expect(headers.allSatisfy { $0.lowercased().contains("anthropic-version: 2023-06-01") })
             let root = try JSONDecoder().decode(JSONValue.self, from: bodies[0]).objectValue
-            #expect(root?["thinking"] == ["type": "enabled", "budget_tokens": 2048])
+            #expect(root?["output_config"] == ["effort": "high"])
+            #expect(root?["thinking"] == nil)
             #expect(root?["max_tokens"] == 8192)
             #expect(root?["temperature"] == 0.25)
             #expect(root?["top_p"] == 0.8)

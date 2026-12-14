@@ -21,8 +21,10 @@ import Logging
     ///   format.
     /// - `availableModels()` returns the model registry's static list because
     ///   the Anthropic API does not expose a public list endpoint.
-    /// - Extended thinking is enabled when ``CompletionConfig/reasoning`` is
-    ///   set and the model supports it.
+    /// - ``CompletionConfig/reasoning`` is sent for every model as Anthropic's own
+    ///   control: disabled and enabled as `thinking` with the type `disabled` or
+    ///   `adaptive`, and a named level as `output_config.effort`. A model that does
+    ///   not support the control returns HTTP 400.
     /// - SSE streaming parses Anthropic's named-event format
     ///   (`event: <name>\ndata: {...}`).
     public struct AnthropicGateway: RecoveryStreamingGateway {
@@ -371,10 +373,11 @@ import Logging
             if let tools, !tools.isEmpty, capabilities.supportsTools {
                 dict["tools"] = .array(tools.map(toolDescriptor(for:)))
             }
-            if capabilities.supportsExtendedThinking, config.reasoning != nil {
-                dict["thinking"] = [
-                    "type": "enabled", "budget_tokens": .integer(max(1024, maxTokens / 4)),
-                ]
+            switch config.reasoning {
+            case nil: break
+            case .disabled: dict["thinking"] = ["type": "disabled"]
+            case .enabled: dict["thinking"] = ["type": "adaptive"]
+            case .some(let level): dict["output_config"] = ["effort": .string(level.rawValue)]
             }
             for (key, value) in config.extraOptions {
                 dict[key] = value

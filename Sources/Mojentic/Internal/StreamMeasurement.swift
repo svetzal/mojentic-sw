@@ -11,6 +11,7 @@ final class StreamMeasurement: @unchecked Sendable {
     private let clock = StreamMeasurement.now
     private var started: ContinuousClock.Instant?
     private var first: (Double, String)?
+    private var openAnthropicTools: Set<Int> = []
     private var buffer = Data()
     private var ended = false
     private var reported = CompletionEvidence()
@@ -39,6 +40,7 @@ final class StreamMeasurement: @unchecked Sendable {
         defer { lock.unlock() }
         reported = CompletionEvidence()
         buffer.removeAll()
+        openAnthropicTools = []
         ended = false
     }
 
@@ -175,13 +177,7 @@ final class StreamMeasurement: @unchecked Sendable {
                 ?? reported.providerModel,
             metadata: metadata.isEmpty ? nil : metadata)
         guard first == nil else { return }
-        // Anthropic starts tools with a placeholder input object, including for
-        // zero-argument calls. Only a nonempty input_json_delta starts timing.
-        if object["type"]?.stringValue == "content_block_start",
-            object["content_block"]?.objectValue?["type"]?.stringValue == "tool_use"
-        {
-            return
-        }
+        if observeAnthropicToolBlock(object, startedAt: started) { return }
         let delta =
             object["message"]?.objectValue
             ?? choices.first?.objectValue?["delta"]?.objectValue
@@ -198,6 +194,30 @@ final class StreamMeasurement: @unchecked Sendable {
             kind = nil
         }
         if let kind { first = (milliseconds(started.duration(to: clock())), kind) }
+    }
+
+    /// Time the tool blocks of an Anthropic stream that have no argument fragments.
+    ///
+    /// A tool block starts with a placeholder input object, which is not a token. A call
+    /// with arguments starts the clock at its first nonempty `input_json_delta`, and a
+    /// call without arguments when its block completes.
+    private func observeAnthropicToolBlock(
+        _ object: [String: JSONValue], startedAt started: ContinuousClock.Instant
+    ) -> Bool {
+        guard let index = object["index"]?.intValue else { return false }
+        switch object["type"]?.stringValue {
+        case "content_block_start":
+            guard object["content_block"]?.objectValue?["type"]?.stringValue == "tool_use" else {
+                return false
+            }
+            openAnthropicTools.insert(index)
+            return true
+        case "content_block_stop":
+            guard openAnthropicTools.remove(index) != nil else { return false }
+            first = (milliseconds(started.duration(to: clock())), "tool_call")
+            return true
+        default: return false
+        }
     }
 
     private func present(_ value: JSONValue?) -> Bool {

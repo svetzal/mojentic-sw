@@ -10,10 +10,6 @@ struct AnthropicModelRegistryTests {
         let sonnet = registry.capabilities(for: "claude-3-5-sonnet-latest")
         #expect(sonnet.supportsTools)
         #expect(sonnet.supportsVision)
-        #expect(!sonnet.supportsExtendedThinking)
-
-        let opus = registry.capabilities(for: "claude-opus-4-7")
-        #expect(opus.supportsExtendedThinking)
     }
 
     @Test("unknown model names fall back via pattern matching")

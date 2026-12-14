@@ -173,9 +173,8 @@ extension CompletionConfig {
             else { throw Self.unsupportedReasoning(provider) }
             return
         default:
-            if reasoningProfile != nil || retainThinking || reasoning == .disabled
-                || reasoning == .enabled || reasoning == .xhigh
-            {
+            // Anthropic has an equivalent for every effort, and no unsigned history.
+            guard reasoningProfile == nil, !retainThinking else {
                 throw Self.unsupportedReasoning(provider)
             }
             return

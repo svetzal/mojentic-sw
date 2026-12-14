@@ -70,7 +70,7 @@ import Testing
             TestStreamClock.current?.advance(250)
             server.releaseSuffix()
             let result = try await task.value
-            try assertFirstToken(result, kind: fragment ? "tool_call" : nil, terminal: "done")
+            try assertFirstToken(result, kind: "tool_call", terminal: "done")
             #expect(result.failure == nil)
             #expect(result.tools.count == 1)
             let call = try #require(result.tools.first)
@@ -80,10 +80,9 @@ import Testing
             #expect(call.arguments == (fragment ? expected["arguments"] : .object([:])))
             let duration = try #require(timingNumber(result.evidence?.metadata?["request_duration_ms"]))
             #expect(duration == 350)
-            if fragment {
-                let first = try #require(timingNumber(result.evidence?.metadata?["time_to_first_token_ms"]))
-                #expect(first == 350)
-            }
+            // Without arguments, the completed block is the first token.
+            let first = try #require(timingNumber(result.evidence?.metadata?["time_to_first_token_ms"]))
+            #expect(first == 350)
         }
 
         @Test(arguments: [false, true])

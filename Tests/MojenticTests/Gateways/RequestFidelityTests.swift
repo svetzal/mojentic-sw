@@ -75,9 +75,7 @@ struct RequestFidelityTests {
             let limit = explicit ? 8192 : (model == "claude-3-7-sonnet-latest" ? 64000 : 8192)
             #expect(body["model"] == .string(model))
             #expect(body["max_tokens"] == .integer(limit))
-            if model == "claude-3-7-sonnet-latest" {
-                #expect(body["thinking"] == ["type": "enabled", "budget_tokens": .integer(limit / 4)])
-            }
+            #expect(body["output_config"] == ["effort": "high"])
         }
 
         @Test(arguments: try requestFidelityRows("anthropic_cases"), [false, true])
@@ -104,12 +102,8 @@ struct RequestFidelityTests {
             #expect(body["model"] == .string(model))
             #expect(body["max_tokens"] == .integer(limit), "case: \(model), explicit: \(explicit)")
             #expect(body["temperature"] == (explicit ? .integer(0) : nil))
-            if fields["thinking"] == true {
-                #expect(
-                    body["thinking"] == ["type": "enabled", "budget_tokens": .integer(max(1024, limit / 4))])
-            } else {
-                #expect(body["thinking"] == nil)
-            }
+            #expect(body["output_config"] == ["effort": "high"])
+            #expect(body["thinking"] == nil)
             print("PASS anthropic/\(model)/\(explicit ? "explicit" : "default")")
         }
 

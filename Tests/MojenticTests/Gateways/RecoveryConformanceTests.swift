@@ -49,7 +49,7 @@ struct RecoveryConformanceTests {
             #expect(fields?["temperature"] == 0.25)
             #expect(fields?["max_tokens"] == 123)
             #expect(fields?["top_p"] == 0.8)
-            // The fixture model has no registered thinking support.
+            #expect(fields?["output_config"] == ["effort": "high"])
             #expect(fields?["thinking"] == nil)
             if boundary.structured {
                 #expect(fields?["system"]?.stringValue?.contains("Schema:") == true)
