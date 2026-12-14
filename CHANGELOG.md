@@ -10,6 +10,68 @@ move independently.
 
 ## [Unreleased]
 
+### Breaking changes and migration
+
+1. **`OpenAIGateway` uses the OpenAI Responses API** (`/responses`). OpenAI's newer
+   reasoning models accept function tools only there. **If `baseURL` points to
+   another OpenAI-compatible server, add `api: .chatCompletions`.** The gateway then
+   sends the same requests as 3.x, except for the reasoning changes below. The base
+   URL and the model name never select the API. For OpenAI itself, on the Responses
+   API:
+   - `temperature`, `topP` and `maxTokens` (as `max_output_tokens`) are sent for
+     every model. Some models reject `temperature`, and the HTTP 400 is the error.
+     Remove the setting for those models.
+   - Each request sets `store: false`.
+   - `LLMBroker.stream` and `completeJSON` throw
+     `MojenticError.incompleteCompletion` for a truncated or refused response.
+   - The response metadata has the response's own fields, such as `id`, `status`
+     and `usage`.
+2. **Reasoning effort is sent as you set it, on both OpenAI APIs.** `.disabled`
+   sends `none`, and `.xhigh` sends `xhigh`. Both failed before. `.low`, `.medium`
+   and `.high` are sent for every model. 3.x dropped them with a warning for a model
+   that it did not know as a reasoning model. Remove the setting for a model that
+   does not support it. `.enabled` still fails before the request.
+3. **An OpenAI request fails when a message has `thinking`.** 3.x sent the request
+   without that text. Remove it from the history. On the Responses API, copy
+   `nativeItems` instead.
+4. **The OpenAI model registry does not guess from a model's name.** On Chat
+   Completions, an unregistered model gets `max_tokens`, also when its name contains
+   `o1`, `o3`, `o4` or `gpt-5`. `OpenAIModelCapabilities.supportsReasoningEffort` is
+   removed.
+5. **Anthropic receives each reasoning control as its own current form, for every
+   model.** `.disabled` sends `thinking: {type: disabled}`, `.enabled` sends
+   `thinking: {type: adaptive}`, and a level sends `output_config: {effort: …}`. 3.x
+   sent `thinking` with a `budget_tokens` for the models it knew. Remove the setting
+   for a model that does not support it: Anthropic returns HTTP 400.
+   `AnthropicModelCapabilities.supportsExtendedThinking` is removed.
+6. **oMLX receives `.enabled` and `.disabled` as a top-level `enable_thinking`**, not
+   inside `chat_template_kwargs`.
+7. **`FinishReason` has a new case, `refusal`.** Add it to each exhaustive `switch`.
+8. **`OpenAIGateway.recoveryCapabilities` is now `recoveryCapabilities(for:)`**, with
+   the API as its argument.
+
+### Added
+
+- `OpenAIAPI` and the `api` argument of `OpenAIGateway`.
+- `nativeItems` on `LLMMessage`, `LLMGatewayResponse` and `CompletionEvidence`
+  (`NativeItems`): the provider's own record of an assistant turn, with its encrypted
+  reasoning. The broker always sends it back inside a tool loop, because without it
+  the model loses its reasoning and the API usually does not report that. If you edit
+  an assistant message, remove its `nativeItems`.
+- `retainThinking` works with the Responses API. `ChatSession` then keeps the whole
+  turn, with its tool calls and results, for later user turns.
+- Response metadata reports reasoning that the API did not use, under
+  `input_transformations`, and the gateway logs a warning.
+- A retained reasoning item without `encrypted_content` fails before the request.
+- `ToolDescriptor.strict`. Without it, Mojentic sends `strict: false` to the
+  Responses API, and nothing to Chat Completions.
+- Trace events for LLM calls and responses record the OpenAI API in `metadata`, under
+  `api`. `LLMCallPayload` has a new `metadata` field, and a custom gateway can supply
+  the name with `LLMGateway.completionAPI`.
+- `LLMResponse.metadata` is filled for ordinary calls, not only for streams.
+- Recovery and its documented capabilities for the Responses API.
+- An OpenAI guide in the DocC site, and the live example `OpenAIResponsesTools`.
+
 ### Changed
 
 - Update the `swift-log` lockfile pin from 1.17.2 to 1.18.0 (manifest
@@ -43,6 +105,14 @@ move independently.
 
 ### Fixed
 
+- `ChatSession` no longer starts a trimmed history with a tool result whose call was
+  removed. Providers reject such a history.
+- With recovery enabled, a successful response that contains `"error": null` is no
+  longer reported as a provider error.
+- With recovery enabled, a stream that ends without its terminal event has the cause
+  `MojenticError.incompleteStream`. It had an HTTP failure with the status 200.
+- An Anthropic tool call without arguments counts as the first token when its block
+  completes. It had no first-token time.
 - The Swift 6.1 minimum CI job verifies committed contract inputs, then resolves
   compatible dependencies from the manifest without the stable-toolchain
   lockfile before running all provider tests and the debug build. The tracked

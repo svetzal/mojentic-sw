@@ -39,7 +39,8 @@ has full walkthroughs for each.
 ## Features
 
 - **Multi-Provider Support**: Ollama, OpenAI, and Anthropic gateways, plus
-  oMLX for local models on Apple Silicon.
+  oMLX for local models on Apple Silicon. OpenAI uses the Responses API;
+  select `api: .chatCompletions` for other OpenAI-compatible servers.
 - **Async-First**: Swift Concurrency end to end (`async/await`,
   `AsyncSequence`, actors, structured tasks).
 - **Tool System**: Extensible tool calling with automatic recursive
@@ -92,7 +93,9 @@ providers via traits:
 - **DocC site**: <https://svetzal.github.io/mojentic-sw/> (published on
   every `v*` tag).
 - Use Cases: Building Chatbots, Structured Output, Building Agents,
-  Image Analysis.
+  Image Analysis, OpenAI completions.
+- Live example: `swift run OpenAIResponsesTools gpt-6.2-sol` runs a tool call in
+  two rounds. It needs `OPENAI_API_KEY` and uses tokens.
 - Tool Examples: File Tools, Task Management, Web Search.
 - Core API reference auto-generated from public symbol doc comments.
 

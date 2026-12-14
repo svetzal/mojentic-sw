@@ -75,7 +75,7 @@ print(person.name)  // "Alice"
 ```
 
 The broker derives the JSON schema and hands it to the gateway. OpenAI
-uses native `response_format: json_schema` on supporting models;
+uses its native `json_schema` format;
 Anthropic instructs the model to emit JSON and parses the result;
 Ollama uses its `format` field.
 

@@ -1,6 +1,7 @@
 # Completion recovery capabilities
 
-All four completion gateways expose `recoveryCapabilities`; Anthropic requires
+All four completion gateways expose `recoveryCapabilities`. OpenAI has one entry
+for each API: use ``OpenAIGateway/recoveryCapabilities(for:)``. Anthropic requires
 its `anthropic` or `full` package trait. Each accessor returns five independent
 ``RecoveryCapabilitySupport`` values. The table applies to buffered, structured
 and streaming completions on the listed endpoint; embeddings and realtime voice
@@ -16,7 +17,7 @@ remote attempt.
 
 ## Inspected endpoint evidence
 
-Every row was inspected on October 12, 2026. Local cancellation is an adapter
+The last column gives the inspection date of each row. Local cancellation is an adapter
 facility established by [URLSessionTask.cancel()](https://developer.apple.com/documentation/foundation/urlsessiontask/cancel())
 and the cancellation regression tests, rather than a remote endpoint promise.
 
@@ -32,6 +33,11 @@ and the cancellation regression tests, rather than a remote endpoint promise.
 | oMLX | `/v1/chat/completions` | Request status | unsupported | [Provider reference](https://github.com/jundot/omlx): no active exact-attempt status query described | 2026-10-12 |
 | oMLX | `/v1/chat/completions` | Idempotency | unknown | [Provider reference](https://github.com/jundot/omlx): no inference deduplication guarantee specified | 2026-10-12 |
 | oMLX | `/v1/chat/completions` | Exact-attempt termination | unknown | [Provider reference](https://github.com/jundot/omlx): no evidence for one particular attempt | 2026-10-12 |
+| OpenAI Responses | `https://api.openai.com/v1/responses` | Local request cancellation | supported | [Provider reference](https://developers.openai.com/api/reference/resources/responses/methods/create); [URLSessionTask.cancel()](https://developer.apple.com/documentation/foundation/urlsessiontask/cancel()): local task cancellation; no remote guarantee | 2026-12-14 |
+| OpenAI Responses | `https://api.openai.com/v1/responses` | Remote request cancellation | unsupported | [Provider reference](https://developers.openai.com/api/reference/resources/responses/methods/create); [background guide](https://developers.openai.com/api/docs/guides/background): only a stored background response can be cancelled, and Mojentic never stores one | 2026-12-14 |
+| OpenAI Responses | `https://api.openai.com/v1/responses` | Request status | unsupported | [Provider reference](https://developers.openai.com/api/reference/resources/responses/methods/create); [background guide](https://developers.openai.com/api/docs/guides/background): only a stored response can be retrieved | 2026-12-14 |
+| OpenAI Responses | `https://api.openai.com/v1/responses` | Idempotency | unsupported | [Provider reference](https://developers.openai.com/api/reference/resources/responses/methods/create): no idempotency control described | 2026-12-14 |
+| OpenAI Responses | `https://api.openai.com/v1/responses` | Exact-attempt termination | unknown | [Provider reference](https://developers.openai.com/api/reference/resources/responses/methods/create): no evidence for one particular attempt | 2026-12-14 |
 | OpenAI Chat Completions | `https://api.openai.com/v1/chat/completions` | Local request cancellation | supported | [Provider reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create); [URLSessionTask.cancel()](https://developer.apple.com/documentation/foundation/urlsessiontask/cancel()): local task cancellation; no remote guarantee | 2026-10-12 |
 | OpenAI Chat Completions | `https://api.openai.com/v1/chat/completions` | Remote request cancellation | unsupported | [Provider reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create): no active-request cancellation operation described | 2026-10-12 |
 | OpenAI Chat Completions | `https://api.openai.com/v1/chat/completions` | Request status | unsupported | [Provider reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create): no active exact-attempt status query described | 2026-10-12 |
@@ -43,7 +49,7 @@ and the cancellation regression tests, rather than a remote endpoint promise.
 | Anthropic Messages | `https://api.anthropic.com/v1/messages` | Idempotency | unknown | [Provider reference](https://platform.claude.com/docs/en/api/messages/create): no inference deduplication guarantee specified | 2026-10-12 |
 | Anthropic Messages | `https://api.anthropic.com/v1/messages` | Exact-attempt termination | unknown | [Provider reference](https://platform.claude.com/docs/en/api/messages/create): no evidence for one particular attempt | 2026-10-12 |
 
-The Ollama, oMLX and OpenAI references reuse the sources cited in Rust
+The Ollama, oMLX and OpenAI Chat Completions references reuse the sources cited in Rust
 `4ca1ed279c02eab37827a1ed07c30e961155ecf3`'s `RECOVERY-CONFORMANCE.md`, inspected
 there on October 10 and inspected again for this table on October 12, 2026.
 Anthropic uses its official Messages create reference.
@@ -51,8 +57,9 @@ Anthropic uses its official Messages create reference.
 ## Limits
 
 Request status here means the status of the exact active attempt, not retrieval
-of a stored OpenAI completion. OpenAI Responses cancellation and Anthropic batch
-management are different endpoints. Ollama unload and loaded-model lists and
+of a stored OpenAI completion. OpenAI can cancel a stored background response, but
+Mojentic always sends `store: false`. Anthropic batch management is a different
+endpoint. Ollama unload and loaded-model lists and
 oMLX activity describe models or aggregate work; none prove that this attempt
 ended. Local HTTP cancellation proves no remote termination.
 

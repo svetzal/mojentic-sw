@@ -58,8 +58,8 @@ let response = try await broker.complete(
 print(response.content)
 ```
 
-The OpenAI message adapter encodes the image as an `image_url` content
-part; the Anthropic adapter encodes it as an `image` content block with
+The OpenAI gateway encodes the image as an `input_image` content part, or as an
+`image_url` part for Chat Completions; the Anthropic adapter encodes it as an `image` content block with
 a base64 `source`. The same `ImageContent` flows through both.
 
 #### 3. Run against Ollama

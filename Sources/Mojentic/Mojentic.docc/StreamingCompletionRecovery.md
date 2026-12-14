@@ -2,8 +2,8 @@
 
 Enable request recovery without replaying tools or appending a replacement to partial output.
 
-The same ``CompletionRecoveryPolicy`` covers Ollama, oMLX, OpenAI Chat Completions and Anthropic Messages
-`streamRecovering` and
+The same ``CompletionRecoveryPolicy`` covers Ollama, oMLX, OpenAI Responses, OpenAI Chat
+Completions and Anthropic Messages `streamRecovering` and
 `completeStreamEventsRecovering`, including the internal opt-in routing used by
 ``LLMBroker`` tool streams and ``ChatSession`` callers.
 Initializers without `recovery:` retain their legacy parsing and one-send behavior.
@@ -104,7 +104,7 @@ termination. Drop the stream/iterator to release its producer when stopping earl
 
 Both local adapters expose local HTTP cancellation. Remote request cancellation,
 exact-attempt status querying and provider idempotency remain unsupported. OpenAI
-Chat Completions and Anthropic Messages also support recovery; realtime voice and
+and Anthropic Messages also support recovery; realtime voice and
 embeddings remain outside completion recovery. Message, tool and native reasoning
 history and generation controls are preserved.
 
@@ -177,22 +177,23 @@ and use the opt-in gateway boundary internally. Buffered recovery still throws
 `RecoveryError` directly. Continue to use `withRecoveryStreamCancellation` for
 cleanup while a consumer is paused outside iteration.
 
-## OpenAI Chat Completions
+## OpenAI
 
-Use `OpenAIGateway(apiKey: configuredKey, recovery: policy)` to opt in. Ordinary,
+Use `OpenAIGateway(apiKey: configuredKey, recovery: policy)` to opt in. The policy
+works with the Responses API and with `api: .chatCompletions`. Ordinary,
 JSON and structured buffered completions use the policy; tool streams use
 `streamRecovering`, and single turns use `completeStreamEventsRecovering`.
 The broker and applicable chat session paths preserve completed tool results.
-Legacy stream methods retain their original parsers and one-send behavior.
+Legacy stream methods still send one request.
 
-Request shaping still follows the model registry: token parameter, temperature,
-reasoning effort and schema support are unchanged. Encoded request bytes are
-identical across attempts. Received reasoning is observed for replay safety but
-is not delivered as thinking or single-turn content. Neither client identities,
-local socket cancellation nor empty output proves provider idempotency or remote
+Recovery does not change the request for either API, and encoded request bytes are
+identical across attempts. Received Chat Completions reasoning is observed for replay
+safety but is not delivered as thinking or single-turn content. On the Responses API,
+the native items of a completed response are delivered, and the retained items of
+earlier turns are part of the repeated request. Neither client identities, local
+socket cancellation nor empty output proves provider idempotency or remote
 termination. Request status and remote cancellation are unsupported. Eligible failures
-may retry without a hook; a configured hook still controls admission. No native reasoning
-history is invented.
+may retry without a hook; a configured hook still controls admission.
 
 ## Anthropic Messages
 
@@ -329,8 +330,8 @@ for try await event in gateway.streamRecovering(
 ```
 
 `completeStreamEventsRecovering` accepts this history too. Ollama uses `thinking`
-and oMLX uses `reasoning_content` on assistant messages; OpenAI-native and Anthropic
-omit unsigned reasoning history. Legacy `stream` and the supported legacy
+and oMLX uses `reasoning_content` on assistant messages. OpenAI rejects readable
+reasoning before the request, and Anthropic omits it. Legacy `stream` and the supported legacy
 `completeStreamEvents` entrypoints use the same provider encoding, with one-send
 behavior when recovery is absent. Anthropic's legacy `completeStreamEvents`
 remains unsupported, while its recovery-aware entrypoint is supported.

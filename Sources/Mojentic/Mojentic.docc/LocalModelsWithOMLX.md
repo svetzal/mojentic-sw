@@ -183,8 +183,8 @@ let config = CompletionConfig(
 
 Profiles are caller-selected capabilities, never inferred from model names.
 Qwen3.8 accepts disabled, low, medium and xhigh, with native history. Unsupported
-efforts or history fail before dispatch. OpenAI and Anthropic reject these new
-controls and retention options; their legacy low/medium/high behavior is unchanged.
+efforts or history fail before dispatch. Profiles apply to Ollama and oMLX only. For
+the controls that each provider receives, see <doc:RequestFidelity>.
 
 Retention is opt-in. Completed broker tool continuations keep one assistant turn
 with its native reasoning, visible content and all tool calls, followed by ordered

@@ -1,5 +1,9 @@
 # Swift 3.0.0 conformance
 
+This is the record of 3.0.0. 4.0.0 changes three rows: an unsupported reasoning effort
+is sent instead of dropped, Anthropic thinking has no budget, and a tool call without
+arguments counts as the first token. The changelog describes each change.
+
 Local verification passed all six required gates, including both test modes and
 DocC, against executable manifest `41b50effb0308a59c4702885fe4b1307b7dd1ebcc8059b45c3b8731a81c919b5`.
 The [verification record](docs/DETERMINISTIC-TESTS.md) gives command results,

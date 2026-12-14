@@ -16,12 +16,15 @@ for try await event in broker.stream(model: "gpt-4o", messages: messages, config
 }
 ```
 
-| Value | OpenAI-compatible request | Ollama request |
+| Value | Chat Completions request | Ollama request |
 | ----- | ------------------------- | -------------- |
 | `nil` | unchanged | unchanged |
 | ``ResponseFormat/text`` | `response_format: {type: "text"}` | no `format` |
 | ``ResponseFormat/jsonObject`` | `response_format: {type: "json_object"}` | `format: "json"` |
 | ``ResponseFormat/jsonSchema(_:)`` | `response_format: {type: "json_schema", json_schema: {name: "response", schema: …}}` | `format: <schema>` |
+
+OpenAI's Responses API receives the same formats under `text.format`, where a schema
+has its `name`, `schema` and `strict: false` beside the `type`.
 
 The field records what you requested. It is not proof that the provider
 enforced it, so validate the content you receive. ``LLMBroker/completeJSON(model:messages:responseType:config:context:)``
@@ -51,6 +54,10 @@ single-turn event stream described below, where `metadata` is the provider
 metadata from the terminal event. The legacy
 ``LLMBroker/stream(model:messages:tools:config:context:)`` keeps its existing
 tracing: finish reason and usage only.
+
+For OpenAI, the metadata of both ``LLMCallPayload`` and ``LLMResponsePayload`` has the
+selected API under `api`: `responses` or `chat_completions`. Traces never contain
+``NativeItems``.
 
 The library never estimates usage from text length or a tokenizer. Unknown
 stays unknown.
@@ -108,8 +115,11 @@ Pre-dispatch unsupported and validation errors keep their original cases.
 
 | Situation | Terminal result or original error cause |
 | --------- | -------------- |
-| OpenAI and oMLX: `finish_reason: "stop"` and `data: [DONE]` | `completed` |
-| OpenAI and oMLX: `[DONE]` with any other finish reason | ``MojenticError/incompleteCompletion(_:)`` with the evidence |
+| OpenAI Responses: `response.completed` without a refusal or a call | `completed` |
+| OpenAI Responses: `response.incomplete`, or a refusal | ``MojenticError/incompleteCompletion(_:)`` with the evidence |
+| OpenAI Responses: `response.failed` or `error` | ``MojenticError/providerError(status:detail:)`` |
+| Chat Completions and oMLX: `finish_reason: "stop"` and `data: [DONE]` | `completed` |
+| Chat Completions and oMLX: `[DONE]` with any other finish reason | ``MojenticError/incompleteCompletion(_:)`` with the evidence |
 | Ollama: final frame with `done: true` and `done_reason: "stop"` | `completed` |
 | Ollama: final frame with any other `done_reason`, or none | ``MojenticError/incompleteCompletion(_:)`` with the evidence |
 | End of stream without a terminal marker | ``MojenticError/incompleteStream(_:)`` with any evidence that arrived first |

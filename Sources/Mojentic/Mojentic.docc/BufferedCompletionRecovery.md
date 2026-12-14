@@ -201,7 +201,7 @@ promptly; admission producers and injected sleepers must cooperate with cancella
 ## Verified capability limits
 
 ``OllamaGateway/recoveryCapabilities``, ``OMLXGateway/recoveryCapabilities`` and
-``OpenAIGateway/recoveryCapabilities``, plus `AnthropicGateway.recoveryCapabilities`
+``OpenAIGateway/recoveryCapabilities(for:)``, plus `AnthropicGateway.recoveryCapabilities`
 under the `anthropic` or `full` trait, expose all five facilities. Local task
 cancellation is supported; remote cancellation and active exact-attempt status
 queries are unsupported; inference idempotency and exact-attempt termination are
@@ -225,26 +225,27 @@ budget/deadline is refused rather than shortened. Authentication/invalid-request
 permanent even after truncated bodies and explicit status selection. Protocol,
 capture and cancellation failures cannot be selected into blind retries.
 
-Buffered and recovery-stream entrypoints cover Ollama, oMLX, OpenAI Chat
-Completions and Anthropic Messages. Continuous integration runs the tests on macOS
+Buffered and recovery-stream entrypoints cover Ollama, oMLX, OpenAI Responses,
+OpenAI Chat Completions and Anthropic Messages. Continuous integration runs the tests on macOS
 and on Linux, including the declared Swift 6.1 minimum toolchain.
 
-## OpenAI Chat Completions
+## OpenAI
 
-Use `OpenAIGateway(apiKey: configuredKey, recovery: policy)` to opt in. Ordinary,
+Use `OpenAIGateway(apiKey: configuredKey, recovery: policy)` to opt in. The policy
+works with the Responses API and with `api: .chatCompletions`. Ordinary,
 JSON and structured buffered completions use the policy; tool streams use
 `streamRecovering`, and single turns use `completeStreamEventsRecovering`.
 The broker and applicable chat session paths preserve completed tool results.
-Legacy stream methods retain their original parsers and one-send behavior.
+Legacy stream methods still send one request.
 
-Request shaping still follows the model registry: token parameter, temperature,
-reasoning effort and schema support are unchanged. Encoded request bytes are
-identical across attempts. Received reasoning is observed for replay safety but
-is not delivered as thinking or single-turn content. Neither client identities,
-local socket cancellation nor empty output proves provider idempotency or remote
+Recovery does not change the request for either API, and encoded request bytes are
+identical across attempts. Received Chat Completions reasoning is observed for replay
+safety but is not delivered as thinking or single-turn content. On the Responses API,
+the native items of a completed response are delivered, and the retained items of
+earlier turns are part of the repeated request. Neither client identities, local
+socket cancellation nor empty output proves provider idempotency or remote
 termination. Request status and remote cancellation are unsupported. Eligible failures
-may retry without a hook; a configured hook still controls admission. No native reasoning
-history is invented.
+may retry without a hook; a configured hook still controls admission.
 
 ## Anthropic Messages
 
@@ -263,7 +264,7 @@ let chat = ChatSession(broker: broker, model: "claude-sonnet-4-5")
 The same policy applies to `completeJSON` and `completeStructured`, including
 broker and session buffered calls. Structured output keeps the existing schema
 instruction and JSON extraction; recovery does not introduce native schema
-support. System prompts, supported thinking configuration, images, tool-use and
+support. System prompts, reasoning controls, images, tool-use and
 tool-result history, generation controls and schema instructions are encoded once
 and reused byte for byte. Successful responses keep provider input/output usage,
 model, message ID, thinking text and tools.
@@ -313,12 +314,11 @@ already available. The same history can be supplied to `completeStructured` or
 
 Ollama sends populated assistant thinking as `thinking`; oMLX sends it as
 `reasoning_content`. Nil values and non-assistant reasoning are omitted.
-OpenAI-native Chat Completions omits this unsigned history field, including through
-the public OpenAI message adapter. Anthropic also omits it: plain text cannot
-represent its signed thinking blocks. This API does not change reasoning settings,
-provider response parsing, or broker/session history construction. Callers manage
-this history explicitly; no signed-history support or automatic broker retention
-is implied.
+OpenAI does not accept readable reasoning in the history, so ``OpenAIGateway`` fails
+before the request when a message has `thinking`. Its Responses API uses
+``LLMMessage/nativeItems`` instead. See <doc:OpenAI>. Anthropic omits the field: plain
+text cannot represent its signed thinking blocks. Callers who build the history
+themselves manage this field explicitly.
 
 
 ## Inspect provider failure metadata safely

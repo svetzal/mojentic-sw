@@ -53,12 +53,14 @@ public struct ReasoningProfile: Sendable, Codable, Hashable {
 /// the provider enforced it. Callers must still validate the content they
 /// receive.
 ///
-/// | Case | OpenAI `response_format` | Ollama `format` |
+/// | Case | Chat Completions `response_format` | Ollama `format` |
 /// | ---- | ------------------------ | --------------- |
 /// | ``text`` | `{"type": "text"}` | omitted |
 /// | ``jsonObject`` | `{"type": "json_object"}` | `"json"` |
 /// | ``jsonSchema(_:)`` | `{"type": "json_schema", "json_schema": {"name": "response", "schema": …}}` | the
 /// schema |
+///
+/// OpenAI's Responses API receives the same formats under `text.format`.
 public enum ResponseFormat: Sendable, Codable, Hashable {
     /// Plain text output.
     case text
@@ -99,6 +101,9 @@ public struct CompletionConfig: Sendable, Codable, Hashable {
     public var reasoningProfile: ReasoningProfile?
 
     /// Retain native reasoning in completed broker and session exchanges.
+    ///
+    /// Ollama, oMLX and OpenAI's Responses API support this. With another API, the
+    /// request fails before it is sent.
     public var retainThinking: Bool
 
     /// Caller-selected context size for Ollama; nil preserves model/server settings.

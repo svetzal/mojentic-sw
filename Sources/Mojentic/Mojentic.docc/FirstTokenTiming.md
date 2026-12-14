@@ -13,8 +13,8 @@ milliseconds; provider durations keep their original units and values.
 | `request_duration_ms` | First dispatch to terminal success or failure. |
 
 A frame with several kinds uses thinking, then content, then tool-call arguments.
-Thinking counts even when the selected API suppresses reasoning delivery. A tool
-name or empty argument string does not count; the first argument fragment does.
+Thinking counts even when the selected API suppresses reasoning delivery. The
+encrypted reasoning of OpenAI's Responses API does not count. A tool name or empty argument string does not count; the first argument fragment does.
 Empty frames, SSE comments, oMLX keepalives, and Anthropic signature deltas do not
 count. A provider terminal error ends token observation; trailing frames cannot
 backfill first-token fields. Measurements observe received frames before tool
@@ -82,5 +82,5 @@ error cases. Older Codable `LLMResponse` records decode with absent metadata.
 
 Anthropic's initial `tool_use.input: {}` does not start timing. The first
 nonempty `input_json_delta.partial_json` fragment starts `tool_call` timing.
-A successful zero-argument call without fragments retains `request_duration_ms`
-with both `time_to_first_token_ms` and `first_token_kind` absent.
+A call without arguments has no fragments, so it counts as the first token when
+its block completes.
