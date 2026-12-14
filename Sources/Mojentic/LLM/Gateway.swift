@@ -30,6 +30,12 @@ public enum GatewayStreamEvent: Sendable {
 /// (recursion, tool dispatch) live in the broker. Opt-in request recovery lives
 /// in the gateway, below the broker.
 public protocol LLMGateway: Sendable {
+    /// The completion API that this gateway calls, for a provider that has more than one.
+    ///
+    /// The broker records it as `api` in the metadata of call and response traces.
+    /// The default is `nil`, which records nothing.
+    var completionAPI: String? { get }
+
     /// Issue a non-streaming completion request and return the single
     /// response payload.
     func complete(
@@ -94,6 +100,9 @@ public protocol LLMGateway: Sendable {
 }
 
 extension LLMGateway {
+    /// Default implementation: the provider has one completion API.
+    public var completionAPI: String? { nil }
+
     /// Default implementation: the gateway does not support single-turn
     /// event streams.
     ///

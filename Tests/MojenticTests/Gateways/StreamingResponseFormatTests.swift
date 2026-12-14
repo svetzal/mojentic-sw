@@ -5,7 +5,7 @@ import Testing
 private let schema: JSONValue = ["type": "object", "properties": ["answer": ["type": "string"]]]
 
 private func openAIGateway(_ transport: FakeLineTransport) -> OpenAIGateway {
-    OpenAIGateway(apiKey: "test-key", lineTransport: transport)
+    OpenAIGateway(apiKey: "test-key", api: .chatCompletions, lineTransport: transport)
 }
 
 private func ollamaGateway(_ transport: FakeLineTransport) -> OllamaGateway {

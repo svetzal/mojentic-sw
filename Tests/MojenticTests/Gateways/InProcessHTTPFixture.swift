@@ -194,15 +194,15 @@ final class InProcessHTTPFixture: @unchecked Sendable {
             arrival.yield(index + 1)
             return
         }
+        let bytes = reply.bytes ?? Data(reply.body.utf8)
         var fields = reply.headers
-        fields["Content-Length"] = String(reply.body.utf8.count + (reply.truncated ? 20 : 0))
+        fields["Content-Length"] = String(bytes.count + (reply.truncated ? 20 : 0))
         fields["Connection"] = "close"
         fields["Content-Type"] = "application/json"
         responseHeaders.withLock {
             $0.append(Data(reply.headers.map { "\($0.key): \($0.value)\r\n" }.joined().utf8))
         }
         headers(reply.status, fields)
-        let bytes = Data(reply.body.utf8)
         let split = reply.splitAt ?? (reply.hold && !reply.truncated ? bytes.count / 2 : bytes.count)
         clock?.advance(Int64(reply.prefixDelay * 1000))
         if split > 0 { data(Data(bytes.prefix(split))) }

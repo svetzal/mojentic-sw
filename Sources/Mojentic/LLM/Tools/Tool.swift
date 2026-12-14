@@ -15,8 +15,16 @@ public struct ToolDescriptor: Sendable, Codable, Hashable {
     /// JSON Schema describing the tool's argument shape.
     public let parameters: JSONValue
 
+    /// Whether the provider must make the arguments match ``parameters`` exactly.
+    ///
+    /// Only OpenAI uses this. Strict mode accepts a subset of JSON Schema and requires
+    /// every parameter. With `nil`, the Responses API receives `false` and Chat
+    /// Completions receives nothing, so an ordinary schema keeps its meaning.
+    public let strict: Bool?
+
     /// Create a descriptor surfaced to the model.
-    public init(name: String, description: String, parameters: JSONValue) {
+    public init(name: String, description: String, parameters: JSONValue, strict: Bool? = nil) {
+        self.strict = strict
         self.name = name
         self.description = description
         self.parameters = parameters

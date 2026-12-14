@@ -24,13 +24,15 @@ struct RecoveryCapabilityTests {
         #expect(capabilities.exactAttemptTermination == .unknown)
     }
 
-    @Test
-    func openAICapabilities() {
-        let capabilities = OpenAIGateway.recoveryCapabilities
+    @Test(arguments: [
+        (OpenAIAPI.responses, RecoveryCapabilitySupport.unsupported), (.chatCompletions, .unknown),
+    ])
+    func openAICapabilities(_ api: OpenAIAPI, idempotency: RecoveryCapabilitySupport) {
+        let capabilities = OpenAIGateway.recoveryCapabilities(for: api)
         #expect(capabilities.localRequestCancellation == .supported)
         #expect(capabilities.remoteRequestCancellation == .unsupported)
         #expect(capabilities.exactRequestStatus == .unsupported)
-        #expect(capabilities.idempotency == .unknown)
+        #expect(capabilities.idempotency == idempotency)
         #expect(capabilities.exactAttemptTermination == .unknown)
     }
 

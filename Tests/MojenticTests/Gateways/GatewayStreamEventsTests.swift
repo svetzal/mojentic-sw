@@ -32,7 +32,7 @@ private let ollamaLines = [
 @Suite("OpenAI gateway single-turn event stream")
 struct OpenAIGatewayStreamEventsTests {
     private func gateway(_ transport: FakeLineTransport) -> OpenAIGateway {
-        OpenAIGateway(apiKey: "k", lineTransport: transport)
+        OpenAIGateway(apiKey: "k", api: .chatCompletions, lineTransport: transport)
     }
 
     @Test("one streaming request with usage requested, no tools, and the configured format")

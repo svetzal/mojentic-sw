@@ -110,8 +110,9 @@ public actor LLMBroker {
             correlationId: context.correlationId,
             parentId: context.parentId,
             model: model,
-            messages: messages,
+            messages: messages.map(\.traced),
             tools: tools.isEmpty ? nil : tools.map(\.descriptor.name),
+            metadata: gateway.traceMetadata,
         )
         await tracer.recordLLMCall(callPayload)
         let clock = ContinuousClock()
@@ -128,7 +129,7 @@ public actor LLMBroker {
             parentId: callPayload.id,
             duration: duration,
             model: model,
-            response: response,
+            response: response.traced(by: gateway),
         )
         await tracer.recordLLMResponse(responsePayload)
 
@@ -166,8 +167,7 @@ public actor LLMBroker {
             let nextMessages = appendToolExchange(
                 to: messages,
                 pairs: dispatched,
-                content: response.content,
-                thinking: response.thinking,
+                turn: response,
                 retain: config.retainThinking
             )
             return try await completeRecursive(
@@ -180,18 +180,11 @@ public actor LLMBroker {
                 retained: retained + Array(nextMessages.dropFirst(messages.count)),
             )
         }
-        return LLMResponse(
-            content: response.content,
-            thinking: response.thinking,
-            finishReason: response.finishReason,
-            usage: response.usage,
-            retainedMessages: config.retainThinking
-                ? retained + [
-                    .assistant(
-                        response.content,
-                        thinking: response.thinking)
-                ] : [],
-        )
+        if config.retainThinking, response.nativeItems != nil {
+            // The items of an unfinished turn must not enter a retained history.
+            _ = try response.completedEvidence()
+        }
+        return response.finalResponse(retaining: config.retainThinking ? retained : nil)
     }
 
     // MARK: - Structured output
@@ -213,8 +206,9 @@ public actor LLMBroker {
             correlationId: context.correlationId,
             parentId: context.parentId,
             model: model,
-            messages: messages,
+            messages: messages.map(\.traced),
             tools: nil,
+            metadata: gateway.traceMetadata,
         )
         await tracer.recordLLMCall(callPayload)
         let clock = ContinuousClock()
@@ -232,7 +226,7 @@ public actor LLMBroker {
                 parentId: callPayload.id,
                 duration: duration,
                 model: model,
-                response: structured.response,
+                response: structured.response.traced(by: gateway),
             )
         )
         let raw = structured.value
@@ -322,23 +316,29 @@ public actor LLMBroker {
         return Array(zip(dispatched, outcomes))
     }
 
+    /// Record a tool round in the history.
+    ///
+    /// Native items describe the whole turn, so one assistant message holds them with
+    /// every call. The loop always keeps them: without them, the model answers the tool
+    /// results without the reasoning that led to the calls.
     func appendToolExchange(
         to messages: [LLMMessage],
         pairs: [(LLMToolCall, ToolCallOutcome)],
-        content: String,
-        thinking: String?,
+        turn: LLMGatewayResponse,
         retain: Bool,
     ) -> [LLMMessage] {
         var next = messages
-        if retain {
+        let keepsTurn = retain || turn.nativeItems != nil
+        if keepsTurn {
             next.append(
                 .assistant(
-                    content,
+                    turn.content,
                     toolCalls: pairs.map { $0.0 },
-                    thinking: thinking))
+                    thinking: retain ? turn.thinking : nil,
+                    nativeItems: turn.nativeItems))
         }
         for (call, outcome) in pairs {
-            if !retain { next.append(LLMMessage.assistant(toolCalls: [call])) }
+            if !keepsTurn { next.append(LLMMessage.assistant(toolCalls: [call])) }
             let payload = serialise(outcome: outcome)
             next.append(
                 LLMMessage.tool(
@@ -358,5 +358,21 @@ public actor LLMBroker {
             let data = try JSONEncoder().encode(value)
             return String(data: data, encoding: .utf8) ?? ""
         } catch { return "{}" }
+    }
+}
+
+extension LLMGatewayResponse {
+    /// The result of a finished tool loop, with its history only when the caller retains it.
+    func finalResponse(retaining earlier: [LLMMessage]?) -> LLMResponse {
+        LLMResponse(
+            content: content,
+            thinking: thinking,
+            finishReason: finishReason,
+            usage: usage,
+            metadata: metadata,
+            retainedMessages: earlier.map {
+                $0 + [.assistant(content, thinking: thinking, nativeItems: nativeItems)]
+            } ?? [],
+        )
     }
 }

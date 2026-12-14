@@ -33,12 +33,13 @@ func collect(
 @Suite("OpenAI gateway legacy streaming")
 struct OpenAILegacyStreamTests {
     private func stream(_ lines: [String]) -> AsyncThrowingStream<GatewayStreamEvent, any Error> {
-        OpenAIGateway(apiKey: "k", lineTransport: FakeLineTransport(lines: lines)).stream(
-            model: "gpt-4o",
-            messages: [.user("hi")],
-            tools: nil,
-            config: CompletionConfig(),
-        )
+        OpenAIGateway(apiKey: "k", api: .chatCompletions, lineTransport: FakeLineTransport(lines: lines))
+            .stream(
+                model: "gpt-4o",
+                messages: [.user("hi")],
+                tools: nil,
+                config: CompletionConfig(),
+            )
     }
 
     @Test("text deltas, tool-call fragments and usage arrive as legacy events")

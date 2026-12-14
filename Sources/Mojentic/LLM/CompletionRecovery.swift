@@ -366,7 +366,7 @@ public enum RecoveryCapabilitySupport: String, Sendable, Codable {
     case unknown
 }
 
-/// Documented facilities for the four maintained completion recovery adapters.
+/// Documented facilities for the maintained completion recovery adapters.
 ///
 /// See <doc:RecoveryCapabilities> for each endpoint, evidence source and inspection date.
 /// These values describe facilities, not evidence that a particular request ended.
@@ -377,12 +377,15 @@ public struct CompletionRecoveryCapabilities: Sendable {
     public let remoteRequestCancellation: RecoveryCapabilitySupport = .unsupported
     /// The inspected completion endpoints describe no active exact-attempt status query.
     public let exactRequestStatus: RecoveryCapabilitySupport = .unsupported
-    /// The inspected references give no inference idempotency guarantee; no header is invented.
-    public let idempotency: RecoveryCapabilitySupport = .unknown
+    /// No inspected reference gives an inference idempotency guarantee; no header is invented.
+    public let idempotency: RecoveryCapabilitySupport
     /// No adapter has evidence that this exact remote attempt terminated.
     public let exactAttemptTermination: RecoveryCapabilitySupport = .unknown
     /// Create the values documented for Ollama, oMLX, OpenAI Chat Completions and Anthropic Messages.
-    public init() {}
+    public init() { self.init(idempotency: .unknown) }
+
+    /// Create the values of an endpoint whose reference settles the idempotency question.
+    init(idempotency: RecoveryCapabilitySupport) { self.idempotency = idempotency }
 }
 
 /// Final safe counters and explicitly inspectable failed attempts for one call.

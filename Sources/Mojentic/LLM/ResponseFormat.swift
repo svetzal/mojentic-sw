@@ -25,6 +25,11 @@ public enum FinishReason: String, Sendable, Codable, Hashable {
     case length
     /// The provider terminated the response for safety or policy reasons.
     case contentFilter = "content_filter"
+    /// The model declined to answer.
+    ///
+    /// OpenAI's Responses API reports this. The refusal text is in the response
+    /// metadata under `refusal`, and the response has no tool calls.
+    case refusal
     /// Anything else.
     case other
 }
@@ -72,6 +77,12 @@ public struct LLMGatewayResponse: Sendable, Codable, Hashable {
     /// `nil` when the provider reported none.
     public let metadata: [String: JSONValue]?
 
+    /// The provider's own items for this turn, when its API needs them in the next request.
+    ///
+    /// Put them in the assistant message that records this response. The broker and
+    /// ``ChatSession`` do that. Without them, the model loses its earlier reasoning.
+    public let nativeItems: NativeItems?
+
     /// Create a raw gateway response payload.
     public init(
         content: String,
@@ -82,15 +93,41 @@ public struct LLMGatewayResponse: Sendable, Codable, Hashable {
         providerFinishReason: String? = nil,
         providerModel: String? = nil,
         metadata: [String: JSONValue]? = nil,
+        nativeItems: NativeItems? = nil,
     ) {
         self.content = content
         self.toolCalls = toolCalls
+        self.nativeItems = nativeItems
         self.thinking = thinking
         self.finishReason = finishReason
         self.usage = usage
         self.providerFinishReason = providerFinishReason
         self.providerModel = providerModel
         self.metadata = metadata
+    }
+}
+
+extension LLMGatewayResponse {
+    /// What the provider reported about the turn, without its native items.
+    var evidence: CompletionEvidence {
+        CompletionEvidence(
+            finishReason: providerFinishReason,
+            usage: usage,
+            providerModel: providerModel,
+            metadata: metadata)
+    }
+
+    /// The evidence of a completion that finished normally.
+    ///
+    /// Any other finish reason is an error that carries the evidence. Only a finished
+    /// response gives its native items, because others must not enter the history.
+    func completedEvidence() throws -> CompletionEvidence {
+        var evidence = evidence
+        guard finishReason == .stop || finishReason == .toolCalls else {
+            throw MojenticError.incompleteCompletion(evidence)
+        }
+        evidence.nativeItems = nativeItems
+        return evidence
     }
 }
 

@@ -75,8 +75,9 @@ extension LLMBroker {
             correlationId: context.correlationId,
             parentId: context.parentId,
             model: model,
-            messages: messages,
+            messages: messages.map(\.traced),
             tools: nil,
+            metadata: gateway.traceMetadata,
         )
         await tracer.recordLLMCall(callPayload)
         let clock = ContinuousClock()
@@ -102,7 +103,7 @@ extension LLMBroker {
                 parentId: callPayload.id,
                 duration: start.duration(to: clock.now),
                 model: model,
-                response: Self.tracedResponse(content: content, terminal: outcome),
+                response: Self.tracedResponse(content: content, terminal: outcome).traced(by: gateway),
             )
         )
         return outcome
@@ -219,8 +220,9 @@ extension LLMBroker {
             correlationId: context.correlationId,
             parentId: context.parentId,
             model: model,
-            messages: messages,
+            messages: messages.map(\.traced),
             tools: nil,
+            metadata: gateway.traceMetadata,
         )
         await tracer.recordLLMCall(callPayload)
         let clock = ContinuousClock()
@@ -250,7 +252,8 @@ extension LLMBroker {
                 parentId: callPayload.id,
                 duration: start.duration(to: clock.now),
                 model: model,
-                response: Self.tracedRecoveryResponse(content: content, terminal: outcome),
+                response: Self.tracedRecoveryResponse(content: content, terminal: outcome)
+                    .traced(by: gateway),
             )
         )
         return outcome

@@ -28,13 +28,12 @@ public enum OpenAIMessageAdapter {
 
     /// Convert a tool descriptor to an OpenAI `function` tool definition.
     static func tool(_ descriptor: ToolDescriptor) -> JSONValue {
-        [
-            "type": "function",
-            "function": [
-                "name": .string(descriptor.name), "description": .string(descriptor.description),
-                "parameters": descriptor.parameters,
-            ],
+        var function: [String: JSONValue] = [
+            "name": .string(descriptor.name), "description": .string(descriptor.description),
+            "parameters": descriptor.parameters,
         ]
+        if let strict = descriptor.strict { function["strict"] = .bool(strict) }
+        return ["type": "function", "function": .object(function)]
     }
 
     private static func adaptSingle(_ message: LLMMessage) -> JSONValue {
@@ -66,13 +65,16 @@ public enum OpenAIMessageAdapter {
         return ["role": "user", "content": .array(parts)]
     }
 
+    /// The address of a remote image, or a data URL for an inline one.
+    static func url(of image: ImageContent) -> String {
+        switch image.source {
+        case .url(let url): url.absoluteString
+        case .data(let base64, let mimeType): "data:\(mimeType);base64,\(base64)"
+        }
+    }
+
     private static func imagePart(_ image: ImageContent) -> JSONValue {
-        let urlString: String =
-            switch image.source {
-            case .url(let url): url.absoluteString
-            case .data(let base64, let mimeType): "data:\(mimeType);base64,\(base64)"
-            }
-        var imageURL: [String: JSONValue] = ["url": .string(urlString)]
+        var imageURL: [String: JSONValue] = ["url": .string(url(of: image))]
         if let detail = image.detail {
             imageURL["detail"] = .string(detail)
         }
@@ -88,11 +90,15 @@ public enum OpenAIMessageAdapter {
     }
 
     private static func adaptToolCall(_ call: LLMToolCall) -> JSONValue {
-        let encoded = try? JSONEncoder().encode(call.arguments)
-        let argumentsString = encoded.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        return [
+        [
             "id": .string(call.id ?? ""), "type": "function",
-            "function": ["name": .string(call.name), "arguments": .string(argumentsString)],
+            "function": ["name": .string(call.name), "arguments": .string(encodedArguments(of: call))],
         ]
+    }
+
+    /// The call's arguments as the JSON text that OpenAI expects.
+    static func encodedArguments(of call: LLMToolCall) -> String {
+        let encoded = try? JSONEncoder().encode(call.arguments)
+        return encoded.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 }

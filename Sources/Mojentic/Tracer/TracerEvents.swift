@@ -98,6 +98,8 @@ public struct LLMCallPayload: Sendable, Hashable, Codable {
     public let messages: [LLMMessage]
     /// Tool names exposed to the model on this call, when any.
     public let tools: [String]?
+    /// Facts about the call, such as `api` when the provider has more than one completion API.
+    public let metadata: [String: JSONValue]?
 
     /// Construct a call payload.
     public init(
@@ -108,7 +110,9 @@ public struct LLMCallPayload: Sendable, Hashable, Codable {
         model: String,
         messages: [LLMMessage],
         tools: [String]?,
+        metadata: [String: JSONValue]? = nil,
     ) {
+        self.metadata = metadata
         self.id = id
         self.correlationId = correlationId
         self.parentId = parentId

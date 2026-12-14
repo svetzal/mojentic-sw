@@ -79,7 +79,7 @@ struct StreamingToolRoundTripTests {
                     lineTransport: transport,
                 )
             } else {
-                OpenAIGateway(apiKey: "test", lineTransport: transport)
+                OpenAIGateway(apiKey: "test", api: .chatCompletions, lineTransport: transport)
             }
         let broker = LLMBroker(gateway: gateway)
         var calls: [LLMToolCall] = []

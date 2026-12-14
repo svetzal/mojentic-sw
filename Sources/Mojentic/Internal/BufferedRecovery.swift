@@ -9,6 +9,7 @@ struct BufferedRecovery {
     let policy: CompletionRecoveryPolicy
     let provider: RecoveryProvider
     let operation: RecoveryOperation
+    var format = RecoveryWireFormat.providerDefault
     let logicalID = UUID()
     var identity: RecoveryIdentity?
     var progress = RecoveryProgress()
@@ -194,7 +195,9 @@ struct BufferedRecovery {
         let transport: any BufferedRecoveryTransport = RecoveryHTTP(
             identity: candidate,
             observer: policy.wireObserver,
-            semantics: { [provider] data in Self.semanticEvidence(data, provider: provider) },
+            semantics: { [provider, format] data in
+                Self.semanticEvidence(data, provider: provider, format: format)
+            },
             didStart: { [current = self] in
                 current.emit(number == 1 ? .attemptStarted : .retryStarted)
                 if number > 1 {
@@ -227,8 +230,13 @@ struct BufferedRecovery {
         progress.observed.reasoningBytes = max(
             progress.observed.reasoningBytes, response.thinking?.utf8.count ?? 0,
         )
-        progress.observed.completedToolCalls = response.toolCalls.count
-        progress.observed.toolFragments = response.toolCalls.count
+        // An unfinished response returns no calls, but its body can still hold some.
+        progress.observed.completedToolCalls = max(
+            progress.observed.completedToolCalls, response.toolCalls.count,
+        )
+        progress.observed.toolFragments = max(
+            progress.observed.toolFragments, response.toolCalls.count,
+        )
     }
 
     mutating func admit(_ failure: RecoveryFailure, next: Int) async throws {

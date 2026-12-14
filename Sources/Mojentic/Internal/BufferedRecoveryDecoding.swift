@@ -1,17 +1,18 @@
 import Foundation
 
+/// The body format of a recovery attempt, for a provider with more than one completion API.
+enum RecoveryWireFormat: Sendable {
+    /// The provider's only format, or OpenAI's legacy Chat Completions format.
+    case providerDefault
+    /// OpenAI's Responses format, with the model that the request named.
+    case openAIResponses(model: String)
+}
+
 /// Pure decoding and failure-category inference for the buffered wire boundary.
 extension BufferedRecovery {
     static func rejectLengthLimit(_ response: LLMGatewayResponse) throws {
         if response.providerFinishReason == "length" {
-            throw MojenticError.incompleteCompletion(
-                CompletionEvidence(
-                    finishReason: response.providerFinishReason,
-                    usage: response.usage,
-                    providerModel: response.providerModel,
-                    metadata: response.metadata,
-                )
-            )
+            throw MojenticError.incompleteCompletion(response.evidence)
         }
     }
 
@@ -36,12 +37,15 @@ extension BufferedRecovery {
         (try? JSONDecoder().decode(JSONValue.self, from: body))?.objectValue?.reportedError != nil
     }
 
-    static func semanticEvidence(_ data: Data, provider: RecoveryProvider) -> RecoverySemanticProgress {
+    static func semanticEvidence(
+        _ data: Data, provider: RecoveryProvider, format: RecoveryWireFormat = .providerDefault
+    ) -> RecoverySemanticProgress {
         guard
             let root = try? JSONDecoder().decode(JSONValue.self, from: data).objectValue
         else {
             return RecoverySemanticProgress()
         }
+        if case .openAIResponses = format { return OpenAIResponses.observed(root) }
         if provider == .anthropic {
             var progress = RecoverySemanticProgress()
             for block in root["content"]?.recoveryArray ?? [] {

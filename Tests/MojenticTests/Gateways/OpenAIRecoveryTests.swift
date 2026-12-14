@@ -100,6 +100,7 @@ struct OpenAIRecoveryTests {
         let server = try InProcessHTTPFixture(replies: [RecoveryReply(body: body)])
         let gateway = OpenAIGateway(
             apiKey: "credential-sentinel",
+            api: .chatCompletions,
             baseURL: server.url,
             client: server.client,
             lineTransport: server,
@@ -185,6 +186,7 @@ struct OpenAIRecoveryTests {
         for (server, policy) in [(old, nil), (new, recoveryPolicy(RecoveryRecorder()))] {
             let gateway = OpenAIGateway(
                 apiKey: "key",
+                api: .chatCompletions,
                 baseURL: server.url,
                 client: server.client,
                 recovery: policy.map { server.isolated($0) })

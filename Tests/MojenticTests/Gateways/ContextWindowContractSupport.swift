@@ -49,6 +49,7 @@ struct ContextWindowContract {
         default:
             OpenAIGateway(
                 apiKey: "contract-secret",
+                api: .chatCompletions,
                 baseURL: server.url.appendingPathComponent("v1"),
                 client: server.client,
                 lineTransport: server,

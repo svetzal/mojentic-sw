@@ -39,8 +39,11 @@ public enum MojenticError: Error, Sendable, CustomStringConvertible {
     /// An invariant required by the caller was violated (e.g. empty model name).
     case invalidArgument(message: String)
 
-    /// A single-turn event stream ended with a terminal marker but a finish
-    /// reason other than `stop`. Carries the provider's evidence.
+    /// The provider ended the turn with a finish reason that is not a success.
+    ///
+    /// A stream reports this after its content. Structured output from OpenAI's
+    /// Responses API reports it for a refusal or an answer that was cut off. Carries
+    /// the provider's evidence.
     case incompleteCompletion(CompletionEvidence)
 
     /// A single-turn event stream ended without the provider's terminal

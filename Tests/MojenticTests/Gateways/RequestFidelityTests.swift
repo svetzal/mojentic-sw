@@ -43,7 +43,8 @@ struct RequestFidelityTests {
                 try requestFidelityReply("openai")
             ])
             defer { server.release() }
-            let gateway = OpenAIGateway(apiKey: "contract-secret", baseURL: server.url, client: server.client)
+            let gateway = OpenAIGateway(
+                apiKey: "contract-secret", api: .chatCompletions, baseURL: server.url, client: server.client)
             let response = try await gateway.complete(
                 model: model, messages: [.user("hello")], tools: nil, config: config)
             #expect(response.content == "answer")
@@ -119,7 +120,8 @@ struct RequestFidelityTests {
         let reply = try requestFidelityReply("openai")
         let server = try InProcessHTTPFixture(replies: [reply, reply])
         defer { server.release() }
-        let gateway = OpenAIGateway(apiKey: "contract-secret", baseURL: server.url, client: server.client)
+        let gateway = OpenAIGateway(
+            apiKey: "contract-secret", api: .chatCompletions, baseURL: server.url, client: server.client)
         let session = ChatSession(
             broker: LLMBroker(gateway: gateway),
             model: "gpt-4o",

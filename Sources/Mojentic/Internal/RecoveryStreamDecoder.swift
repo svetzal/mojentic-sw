@@ -32,6 +32,7 @@ final class RecoveryStreamDecoder: @unchecked Sendable {
     }
 
     private var anthropic = AnthropicRecoveryStreamParser()
+    private var responses: OpenAIResponsesRecoveryParser?
     private var legacy = OpenAILegacyStreamParser(surfacesReasoning: true)
     private var openAI = OpenAICompletionEventParser()
     private var evidence = CompletionEvidence()
@@ -40,7 +41,15 @@ final class RecoveryStreamDecoder: @unchecked Sendable {
     let events: AsyncStream<RecoveryGatewayStreamEvent>
     private let continuation: AsyncStream<RecoveryGatewayStreamEvent>.Continuation
 
-    init(provider: RecoveryProvider, singleTurn: Bool, timing: StreamMeasurement = StreamMeasurement()) {
+    init(
+        provider: RecoveryProvider,
+        format: RecoveryWireFormat = .providerDefault,
+        singleTurn: Bool,
+        timing: StreamMeasurement = StreamMeasurement()
+    ) {
+        if case .openAIResponses(let model) = format {
+            responses = OpenAIResponsesRecoveryParser(model: model)
+        }
         self.timing = timing
         self.provider = provider
         self.singleTurn = singleTurn
@@ -129,7 +138,7 @@ final class RecoveryStreamDecoder: @unchecked Sendable {
         if provider == .omlx || provider == .openAI || provider == .anthropic {
             guard payload.hasPrefix("data:") else { return }
             payload = String(payload.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-            if payload == "[DONE]", provider != .anthropic {
+            if payload == "[DONE]", provider != .anthropic, responses == nil {
                 finishOpenAI(line)
                 return
             }
@@ -161,7 +170,9 @@ final class RecoveryStreamDecoder: @unchecked Sendable {
                 throw MojenticError.providerError(status: nil, detail: error)
             }
             frameIndex += 1
-            if provider == .anthropic {
+            if responses != nil {
+                try parseResponses(object)
+            } else if provider == .anthropic {
                 try parseAnthropic(object)
             } else if provider == .ollama {
                 try parseOllama(data)
@@ -181,6 +192,17 @@ final class RecoveryStreamDecoder: @unchecked Sendable {
         }
         let events = try anthropic.consume(object, singleTurn: singleTurn)
         pending += events
+    }
+
+    private func parseResponses(_ object: [String: JSONValue]) throws {
+        guard var parser = responses else { return }
+        defer {
+            responses = parser
+            progress.observed = parser.observed
+            evidence = parser.evidence
+            terminal = parser.terminal
+        }
+        pending += try parser.consume(object, singleTurn: singleTurn)
     }
 
     private func parseOllama(_ data: Data) throws {

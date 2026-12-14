@@ -107,8 +107,16 @@ public struct LLMMessage: Sendable, Codable, Hashable {
     /// Native assistant reasoning retained for supported provider history.
     ///
     /// Ollama sends this as `thinking`; oMLX sends it as `reasoning_content`.
-    /// OpenAI-native and Anthropic omit it, as do non-assistant turns.
+    /// OpenAI does not accept it, so ``OpenAIGateway`` fails before it sends the request.
+    /// Anthropic omits it, as do non-assistant turns.
     public let thinking: String?
+
+    /// The provider's own items for this assistant turn, such as encrypted reasoning.
+    ///
+    /// The gateway that produced them sends these in place of ``content`` and
+    /// ``toolCalls``. Other gateways ignore them. An edited copy of a message must
+    /// leave them out, or the edit has no effect.
+    public internal(set) var nativeItems: NativeItems?
 
     /// Image attachments.
     ///
@@ -154,8 +162,10 @@ public struct LLMMessage: Sendable, Codable, Hashable {
         toolCalls: [LLMToolCall]? = nil,
         toolCallId: String? = nil,
         thinking: String?,
+        nativeItems: NativeItems? = nil,
     ) {
         self.thinking = thinking
+        self.nativeItems = nativeItems
         self.role = role
         self.content = content
         self.images = images
@@ -186,12 +196,20 @@ public struct LLMMessage: Sendable, Codable, Hashable {
     }
 
     /// Build an assistant message retaining native reasoning alongside content and tool calls.
+    ///
+    /// `nativeItems` come from the ``LLMGatewayResponse/nativeItems`` of the same turn.
     public static func assistant(
         _ text: String? = nil,
         toolCalls: [LLMToolCall]? = nil,
         thinking: String?,
+        nativeItems: NativeItems? = nil,
     ) -> LLMMessage {
-        LLMMessage(role: .assistant, content: text, toolCalls: toolCalls, thinking: thinking)
+        LLMMessage(
+            role: .assistant,
+            content: text,
+            toolCalls: toolCalls,
+            thinking: thinking,
+            nativeItems: nativeItems)
     }
 
     /// Build a tool-result message carrying a serialised response.

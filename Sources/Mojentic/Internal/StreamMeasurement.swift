@@ -62,7 +62,9 @@ final class StreamMeasurement: @unchecked Sendable {
     func finishAttempt() {
         lock.lock()
         defer { lock.unlock() }
-        if let line = String(bytes: buffer, encoding: .utf8), !line.isEmpty { observeLine(line) }
+        if let line = String(bytes: buffer, encoding: .utf8), !line.isEmpty {
+            observeLine(line, terminated: false)
+        }
         buffer.removeAll()
     }
 
@@ -85,6 +87,7 @@ final class StreamMeasurement: @unchecked Sendable {
             metadata: metadata)
         result.identity = reported.identity
         result.frameIndex = reported.frameIndex
+        result.nativeItems = reported.nativeItems
         return result
     }
 
@@ -121,7 +124,7 @@ final class StreamMeasurement: @unchecked Sendable {
         return Double(parts.seconds) * 1_000 + Double(parts.attoseconds) / 1e15
     }
 
-    private func observeLine(_ line: String) {
+    private func observeLine(_ line: String, terminated: Bool = true) {
         guard !ended, let started else { return }
         var payload = line.trimmingCharacters(in: .whitespacesAndNewlines)
         if payload.hasPrefix("data:") {
@@ -134,6 +137,11 @@ final class StreamMeasurement: @unchecked Sendable {
         guard let root = try? JSONDecoder().decode(JSONValue.self, from: Data(payload.utf8)),
             let object = root.objectValue, object["model"] != .string("keepalive")
         else { return }
+        if let type = object["type"]?.stringValue, type.hasPrefix("response.") {
+            // The Responses API counts an event only when its line is complete.
+            if terminated { observeResponsesEvent(type, object, startedAt: started) }
+            return
+        }
         defer {
             if object["done"] == .bool(true) || object["type"] == .string("message_stop")
                 || object.reportedError != nil
@@ -194,6 +202,31 @@ final class StreamMeasurement: @unchecked Sendable {
             kind = nil
         }
         if let kind { first = (milliseconds(started.duration(to: clock())), kind) }
+    }
+
+    /// Keep the envelope and the first text or argument fragment of an OpenAI Responses stream.
+    ///
+    /// Reasoning items carry no readable token, so they do not start the clock.
+    private func observeResponsesEvent(
+        _ type: String, _ object: [String: JSONValue], startedAt started: ContinuousClock.Instant
+    ) {
+        if let response = object["response"]?.objectValue {
+            var metadata = reported.metadata ?? [:]
+            metadata["id"] = response["id"] ?? metadata["id"]
+            reported = CompletionEvidence(
+                finishReason: reported.finishReason,
+                usage: reported.usage,
+                providerModel: response["model"]?.stringValue ?? reported.providerModel,
+                metadata: metadata.isEmpty ? nil : metadata)
+        }
+        switch type {
+        case "response.completed", "response.incomplete", "response.failed": ended = true
+        case "response.output_text.delta", "response.function_call_arguments.delta":
+            guard first == nil, present(object["delta"]) else { return }
+            let kind = type == "response.output_text.delta" ? "content" : "tool_call"
+            first = (milliseconds(started.duration(to: clock())), kind)
+        default: break
+        }
     }
 
     /// Time the tool blocks of an Anthropic stream that have no argument fragments.

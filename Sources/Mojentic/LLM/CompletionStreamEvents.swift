@@ -12,6 +12,11 @@ public struct CompletionEvidence: Sendable, Hashable, CustomStringConvertible, C
     /// One-based validated provider frame index for recovery metrics.
     public var frameIndex: Int?
 
+    /// The provider's own items for a finished turn, when its API needs them in the next request.
+    ///
+    /// See ``LLMGatewayResponse/nativeItems``. Absent for a turn that did not finish.
+    public var nativeItems: NativeItems?
+
     /// Safe summary; inspect properties explicitly for provider metadata.
     public var description: String {
         "Provider completion evidence"
@@ -163,6 +168,7 @@ enum CompletionEventStreaming {
         case MojenticError.http(let status, let body):
             let detail = (try? JSONDecoder().decode(JSONValue.self, from: Data(body.utf8))) ?? .string(body)
             return .providerError(status: status, detail: detail)
+        case MojenticError.invalidStreamEvent(let message): return .invalidStreamEvent(message: message)
         case MojenticError.transport(let message): return .requestFailed(message: message)
         case is CancellationError, MojenticError.cancelled: return .cancelled
         default: return .requestFailed(message: String(describing: error))

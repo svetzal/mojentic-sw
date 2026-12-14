@@ -11,6 +11,7 @@ enum StreamingRecovery {
     static func gatewayEvents(
         policy: CompletionRecoveryPolicy,
         provider: RecoveryProvider,
+        format: RecoveryWireFormat = .providerDefault,
         url: URL,
         headers: [String: String],
         body: some Encodable & Sendable,
@@ -25,8 +26,8 @@ enum StreamingRecovery {
             defer { scope?.remove(producerID) }
             do {
                 try await run(
-                    policy: policy,
-                    provider: provider,
+                    engine: BufferedRecovery(
+                        policy: policy, provider: provider, operation: .streaming, format: format),
                     endpoint: (url, headers),
                     body: body,
                     timeout: timeout,
@@ -70,6 +71,7 @@ enum StreamingRecovery {
     static func completionEvents(
         policy: CompletionRecoveryPolicy,
         provider: RecoveryProvider,
+        format: RecoveryWireFormat = .providerDefault,
         url: URL,
         headers: [String: String],
         body: some Encodable & Sendable,
@@ -84,8 +86,8 @@ enum StreamingRecovery {
             defer { scope?.remove(producerID) }
             do {
                 try await run(
-                    policy: policy,
-                    provider: provider,
+                    engine: BufferedRecovery(
+                        policy: policy, provider: provider, operation: .streaming, format: format),
                     endpoint: (url, headers),
                     body: body,
                     timeout: timeout,
@@ -132,15 +134,15 @@ enum StreamingRecovery {
     }
 
     private static func run(
-        policy: CompletionRecoveryPolicy,
-        provider: RecoveryProvider,
+        engine prepared: BufferedRecovery,
         endpoint: (URL, [String: String]),
         body: some Encodable & Sendable,
         timeout: TimeInterval?,
         singleTurn: Bool,
         delivery: Delivery,
     ) async throws {
-        var engine = BufferedRecovery(policy: policy, provider: provider, operation: .streaming)
+        var engine = prepared
+        let policy = engine.policy
         engine.streamTiming = delivery.timing
         try engine.validatePolicy()
         let bytes: Data
@@ -152,7 +154,10 @@ enum StreamingRecovery {
         }
         for number in 1...policy.maximumAttempts {
             let decoder = RecoveryStreamDecoder(
-                provider: provider, singleTurn: singleTurn, timing: delivery.timing)
+                provider: engine.provider,
+                format: engine.format,
+                singleTurn: singleTurn,
+                timing: delivery.timing)
             let result = try await dispatch(
                 engine: &engine,
                 endpoint: endpoint,
@@ -206,8 +211,9 @@ enum StreamingRecovery {
             let category = BufferedRecovery.category(for: result)
             let failure = engine.makeFailure(
                 category: category,
-                cause: result.cause ?? status.map { RecoveryHTTPStatusFailure(status: $0) }
-                    ?? MojenticError.incompleteStream(evidence),
+                cause: result.cause
+                    ?? (category == .http ? status.map { RecoveryHTTPStatusFailure(status: $0) } : nil)
+                        ?? MojenticError.incompleteStream(evidence),
                 reason: "requestFailed",
             )
             engine.history.append(failure)

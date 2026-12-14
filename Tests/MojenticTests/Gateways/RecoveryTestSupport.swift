@@ -61,6 +61,7 @@ struct RecoveryBoundary: Sendable, CustomStringConvertible {
             if let policy {
                 return OpenAIGateway(
                     apiKey: "credential-sentinel",
+                    api: .chatCompletions,
                     baseURL: server.url,
                     client: server.client,
                     recovery: policy,
@@ -68,6 +69,7 @@ struct RecoveryBoundary: Sendable, CustomStringConvertible {
             }
             return OpenAIGateway(
                 apiKey: "credential-sentinel",
+                api: .chatCompletions,
                 baseURL: server.url,
                 client: server.client,
                 lineTransport: server,
@@ -212,7 +214,7 @@ func recoveryPolicy(_ recorder: RecoveryRecorder, attempts: Int = 2) -> Completi
 }
 
 /// Reports received body bytes to the in-process boundary after the caller's wire observer, even when it throws.
-private func reportingDeliveries(
+func reportingDeliveries(
     to server: InProcessHTTPFixture,
     _ policy: CompletionRecoveryPolicy,
 ) -> CompletionRecoveryPolicy {

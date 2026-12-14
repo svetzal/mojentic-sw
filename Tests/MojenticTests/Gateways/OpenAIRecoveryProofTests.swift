@@ -22,7 +22,10 @@ struct OpenAIRecoveryProofTests {
             }
         }
         let gateway = OpenAIGateway(
-            apiKey: "credential-sentinel", baseURL: server.url, recovery: server.isolated(policy))
+            apiKey: "credential-sentinel",
+            api: .chatCompletions,
+            baseURL: server.url,
+            recovery: server.isolated(policy))
         let error = try await recoveryFailure {
             _ = try await gateway.complete(
                 model: "gpt-4o", messages: [.user("payload-sentinel")], tools: nil, config: .init(),

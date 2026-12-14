@@ -24,6 +24,7 @@ extension LLMBroker {
         var finishReason: FinishReason?
         var usage: Usage?
         var metadata: [String: JSONValue]?
+        var nativeItems: NativeItems?
 
         let clock = ContinuousClock()
         let start = clock.now
@@ -49,6 +50,7 @@ extension LLMBroker {
                 try await deliver(.toolCallRequested(call))
             case .done(let reason, let reportedUsage, let evidence):
                 metadata = evidence?.metadata
+                nativeItems = evidence?.nativeItems
                 if let evidence { try await deliver(.metrics(evidence)) }
                 completed = true
                 finishReason = reason
@@ -63,19 +65,21 @@ extension LLMBroker {
             // This turn completed; tool execution and subsequent requests are separate attempts.
             RecoveryTerminalAccounting.current?.settle()
         }
+        let turn = LLMGatewayResponse(
+            content: accumulatedContent,
+            toolCalls: accumulatedCalls,
+            thinking: accumulatedThinking.isEmpty ? nil : accumulatedThinking,
+            finishReason: finishReason,
+            usage: usage,
+            metadata: metadata,
+            nativeItems: nativeItems
+        )
         let toolContext = await recordStreamResponse(
             context: context,
             callID: callPayload.id,
             model: model,
             duration: start.duration(to: clock.now),
-            response: LLMGatewayResponse(
-                content: accumulatedContent,
-                toolCalls: accumulatedCalls,
-                thinking: accumulatedThinking.isEmpty ? nil : accumulatedThinking,
-                finishReason: finishReason,
-                usage: usage,
-                metadata: metadata
-            )
+            response: turn
         )
 
         if !accumulatedCalls.isEmpty {
@@ -88,8 +92,7 @@ extension LLMBroker {
             let nextMessages = appendToolExchange(
                 to: messages,
                 pairs: dispatched,
-                content: accumulatedContent,
-                thinking: accumulatedThinking.isEmpty ? nil : accumulatedThinking,
+                turn: turn,
                 retain: config.retainThinking
             )
             try await streamRecursive(
@@ -105,16 +108,8 @@ extension LLMBroker {
             return
         }
 
-        let response = retainedStreamResponse(
-            content: accumulatedContent,
-            thinking: accumulatedThinking.isEmpty ? nil : accumulatedThinking,
-            finishReason: finishReason,
-            usage: usage,
-            metadata: metadata,
-            retained: config.retainThinking ? retained : nil
-        )
         try Task.checkCancellation()
-        try await deliver(.done(response))
+        try await deliver(.done(turn.finalResponse(retaining: config.retainThinking ? retained : nil)))
     }
 
     private func recordStreamCall(
@@ -124,8 +119,9 @@ extension LLMBroker {
             correlationId: context.correlationId,
             parentId: context.parentId,
             model: model,
-            messages: messages,
-            tools: tools.isEmpty ? nil : tools.map(\.descriptor.name))
+            messages: messages.map(\.traced),
+            tools: tools.isEmpty ? nil : tools.map(\.descriptor.name),
+            metadata: gateway.traceMetadata)
         await tracer.recordLLMCall(payload)
         return payload
     }
@@ -142,7 +138,7 @@ extension LLMBroker {
             parentId: callID,
             duration: duration,
             model: model,
-            response: response
+            response: response.traced(by: gateway)
         )
         await tracer.recordLLMResponse(payload)
         return context.child(parent: payload.id)
@@ -174,29 +170,4 @@ extension LLMBroker {
         }
         return dispatched
     }
-
-    private func retainedStreamResponse(
-        content: String,
-        thinking: String?,
-        finishReason: FinishReason?,
-        usage: Usage?,
-        metadata: [String: JSONValue]?,
-        retained: [LLMMessage]?
-    ) -> LLMResponse {
-        LLMResponse(
-            content: content,
-            thinking: thinking,
-            finishReason: finishReason,
-            usage: usage,
-            metadata: metadata,
-            retainedMessages: retained.map {
-                $0 + [
-                    .assistant(
-                        content,
-                        thinking: thinking)
-                ]
-            } ?? []
-        )
-    }
-
 }

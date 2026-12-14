@@ -11,14 +11,17 @@ import Foundation
         private let timing: StreamMeasurement
         private let continuation: AsyncThrowingStream<String, any Error>.Continuation
         private let original: (any URLSessionTaskDelegate)?
+        private let requiresLineEnd: Bool
         private var buffer = Data()
 
         init(
             timing: StreamMeasurement,
+            requiresLineEnd: Bool,
             continuation: AsyncThrowingStream<String, any Error>.Continuation,
             original: (any URLSessionTaskDelegate)?
         ) {
             self.timing = timing
+            self.requiresLineEnd = requiresLineEnd
             self.continuation = continuation
             self.original = original
         }
@@ -32,7 +35,12 @@ import Foundation
             buffer.append(data)
             timing.observe(data)
             while let newline = buffer.firstIndex(of: 10) {
-                continuation.yield(String(bytes: buffer[..<newline], encoding: .utf8) ?? "")
+                let line = String(bytes: buffer[..<newline], encoding: .utf8)
+                if line == nil, requiresLineEnd {
+                    continuation.finish(
+                        throwing: MojenticError.invalidStreamEvent(message: "Invalid UTF-8"))
+                }
+                continuation.yield(line ?? "")
                 buffer.removeSubrange(...newline)
             }
         }
@@ -48,7 +56,9 @@ import Foundation
             if let error {
                 continuation.finish(throwing: error)
             } else {
-                if !buffer.isEmpty { continuation.yield(String(bytes: buffer, encoding: .utf8) ?? "") }
+                if !buffer.isEmpty, !requiresLineEnd {
+                    continuation.yield(String(bytes: buffer, encoding: .utf8) ?? "")
+                }
                 continuation.finish()
             }
         }

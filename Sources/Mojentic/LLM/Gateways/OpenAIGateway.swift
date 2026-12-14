@@ -4,22 +4,24 @@ import Foundation
     import FoundationNetworking
 #endif
 
-/// Gateway for the OpenAI Chat Completions API.
+/// Gateway for OpenAI, through the Responses API or the legacy Chat Completions API.
 ///
-/// Targets the `/v1/chat/completions` endpoint. Per-model request shaping
-/// (token parameter name, temperature handling, `response_format` shape) is driven by ``OpenAIModelRegistry``. The
-/// Responses API is intentionally out of scope for Phase 2 — see
-/// `SWIFT.md` for the long-term plan; consumers needing it today should
-/// reach for raw `URLSession`.
+/// Completions use the Responses API unless the caller selects
+/// ``OpenAIAPI/chatCompletions``. The Responses API receives every control that the
+/// caller sets. For Chat Completions, ``OpenAIModelRegistry`` selects the token
+/// parameter name, the temperature handling and the `response_format` shape.
+///
+/// See <doc:OpenAI> for what each API receives and how reasoning continues between requests.
 ///
 /// > Note: the gateway never reads `OPENAI_API_KEY` from the environment.
 /// > Callers must thread the key through their app configuration.
 public struct OpenAIGateway: RecoveryStreamingGateway {
-    private var recovery: CompletionRecoveryPolicy?
-    private let baseURL: URL
+    private(set) var recovery: CompletionRecoveryPolicy?
+    let api: OpenAIAPI
+    let baseURL: URL
     private let apiKey: String
-    private let client: HTTPClient
-    private let lineTransport: any LineStreamingTransport
+    let client: HTTPClient
+    let lineTransport: any LineStreamingTransport
     private let registry: OpenAIModelRegistry
 
     /// Default OpenAI v1 base URL (`https://api.openai.com/v1`).
@@ -33,34 +35,39 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
     /// Create an OpenAI gateway.
     public init(
         apiKey: String,
+        api: OpenAIAPI = .responses,
         baseURL: URL = OpenAIGateway.defaultBaseURL,
         client: HTTPClient = HTTPClient(),
         registry: OpenAIModelRegistry = .shared,
     ) {
         self.init(
             apiKey: apiKey,
+            api: api,
             baseURL: baseURL,
             client: client,
             registry: registry,
-            lineTransport: client,
+            // A Responses stream has no end marker that would expose a line cut short.
+            lineTransport: api == .responses ? client.requiringLineEnds() : client,
         )
     }
 
     /// Opt into bounded per-request recovery using isolated HTTP attempts.
     public init(
         apiKey: String,
+        api: OpenAIAPI = .responses,
         baseURL: URL = OpenAIGateway.defaultBaseURL,
         client: HTTPClient = HTTPClient(),
         registry: OpenAIModelRegistry = .shared,
         recovery: CompletionRecoveryPolicy?,
     ) {
-        self.init(apiKey: apiKey, baseURL: baseURL, client: client, registry: registry)
+        self.init(apiKey: apiKey, api: api, baseURL: baseURL, client: client, registry: registry)
         self.recovery = recovery
     }
 
     /// Create an OpenAI gateway whose streaming requests go through `lineTransport`.
     init(
         apiKey: String,
+        api: OpenAIAPI = .responses,
         baseURL: URL = OpenAIGateway.defaultBaseURL,
         client: HTTPClient = HTTPClient(),
         registry: OpenAIModelRegistry = .shared,
@@ -69,6 +76,7 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
     ) {
         precondition(!apiKey.isEmpty, "OpenAI API key must not be empty")
         self.apiKey = apiKey
+        self.api = api
         self.baseURL = baseURL
         self.client = client
         self.lineTransport = lineTransport
@@ -78,13 +86,19 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
 
     // MARK: - LLMGateway
 
-    /// Run a non-streaming chat completion via `/v1/chat/completions`.
+    /// The selected API, as traces record it: `responses` or `chat_completions`.
+    public var completionAPI: String? { api.rawValue }
+
+    /// Run a non-streaming completion.
     public func complete(
         model: String,
         messages: [LLMMessage],
         tools: [any LLMTool]?,
         config: CompletionConfig,
     ) async throws -> LLMGatewayResponse {
+        if api == .responses {
+            return try await responsesComplete(model: model, messages: messages, tools: tools, config: config)
+        }
         try config.validateReasoning(provider: "openai", messages: messages)
         let body = buildRequest(
             model: model,
@@ -116,19 +130,18 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         return response.toGatewayResponse()
     }
 
-    /// Run a structured-output completion using `response_format`.
+    /// Run a structured-output completion.
     public func completeJSON(
         model: String,
         messages: [LLMMessage],
         schema: JSONValue,
         config: CompletionConfig,
     ) async throws -> JSONValue {
-        try config.validateReasoning(provider: "openai", messages: messages)
-        return try await completeStructured(model: model, messages: messages, schema: schema, config: config)
+        try await completeStructured(model: model, messages: messages, schema: schema, config: config)
             .value
     }
 
-    /// Run a structured-output completion using `response_format`, keeping
+    /// Run a structured-output completion, keeping
     /// the provider's usage, model, finish reason and metadata.
     public func completeStructured(
         model: String,
@@ -136,6 +149,10 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         schema: JSONValue,
         config: CompletionConfig,
     ) async throws -> StructuredGatewayResponse {
+        if api == .responses {
+            return try await responsesStructured(
+                model: model, messages: messages, schema: schema, config: config)
+        }
         try config.validateReasoning(provider: "openai", messages: messages)
         let capabilities = registry.capabilities(for: model)
         let responseFormat: JSONValue =
@@ -208,7 +225,7 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         return response.data.map(\.id).sorted()
     }
 
-    /// Stream a chat completion via SSE; emits normalised
+    /// Stream a completion via SSE; emits normalised
     /// ``GatewayStreamEvent`` values.
     public func stream(
         model: String,
@@ -216,6 +233,9 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         tools: [any LLMTool]?,
         config: CompletionConfig,
     ) -> AsyncThrowingStream<GatewayStreamEvent, any Error> {
+        if api == .responses {
+            return responsesStream(model: model, messages: messages, tools: tools, config: config)
+        }
         do { try config.validateReasoning(provider: "openai", messages: messages) } catch {
             return AsyncThrowingStream { $0.finish(throwing: error) }
         }
@@ -238,14 +258,17 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
 
     /// Stream one turn with no tools via SSE and report completion evidence.
     ///
-    /// Requests `stream_options: {include_usage: true}` so usage arrives in
-    /// the final chunk. Success requires `finish_reason: "stop"` and the
-    /// `data: [DONE]` marker.
+    /// With the Responses API, success requires a completed response without tool
+    /// calls. With Chat Completions, it requires `finish_reason: "stop"` and the
+    /// `data: [DONE]` marker, and the request asks for usage in the final chunk.
     public func completeStreamEvents(
         model: String,
         messages: [LLMMessage],
         config: CompletionConfig,
     ) -> AsyncStream<CompletionStreamEvent> {
+        if api == .responses {
+            return responsesStreamEvents(model: model, messages: messages, config: config)
+        }
         do { try config.validateReasoning(provider: "openai", messages: messages) } catch {
             return AsyncStream {
                 $0.yield(.error(error as? MojenticError ?? .invalidArgument(message: "Invalid reasoning")))
@@ -280,13 +303,17 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         tools: [any LLMTool]?,
         config: CompletionConfig,
     ) -> AsyncThrowingStream<RecoveryGatewayStreamEvent, any Error> {
-        do { try config.validateReasoning(provider: "openai", messages: messages) } catch {
-            return AsyncThrowingStream { $0.finish(throwing: error) }
+        if api == .responses, let recovery {
+            return responsesStreamRecovering(
+                recovery, model: model, messages: messages, tools: tools, config: config)
         }
         guard let recovery else {
             return RecoveryStreamBridge.lift(
                 stream(model: model, messages: messages, tools: tools, config: config)
             )
+        }
+        do { try config.validateReasoning(provider: "openai", messages: messages) } catch {
+            return AsyncThrowingStream { $0.finish(throwing: error) }
         }
         let body = buildRequest(
             model: model,
@@ -306,22 +333,26 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         )
     }
 
-    /// Stream one turn with recovery while requiring stop and the SSE DONE marker.
+    /// Stream one turn with recovery, under the success rules of ``completeStreamEvents(model:messages:config:)``.
     public func completeStreamEventsRecovering(
         model: String,
         messages: [LLMMessage],
         config: CompletionConfig,
     ) -> AsyncStream<RecoveryCompletionStreamEvent> {
-        do { try config.validateReasoning(provider: "openai", messages: messages) } catch {
-            return AsyncStream {
-                $0.yield(.error(error as? MojenticError ?? .invalidArgument(message: "Invalid reasoning")))
-                $0.finish()
-            }
+        if api == .responses, let recovery {
+            return responsesStreamEventsRecovering(
+                recovery, model: model, messages: messages, config: config)
         }
         guard let recovery else {
             return RecoveryStreamBridge.lift(
                 completeStreamEvents(model: model, messages: messages, config: config)
             )
+        }
+        do { try config.validateReasoning(provider: "openai", messages: messages) } catch {
+            return AsyncStream {
+                $0.yield(.error(error as? MojenticError ?? .invalidArgument(message: "Invalid reasoning")))
+                $0.finish()
+            }
         }
         var body = buildRequest(
             model: model,
@@ -377,7 +408,7 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         return wire.toGatewayResponse()
     }
 
-    private func authHeaders() -> [String: String] {
+    func authHeaders() -> [String: String] {
         ["Authorization": "Bearer \(apiKey)"]
     }
 
@@ -423,141 +454,4 @@ public struct OpenAIGateway: RecoveryStreamingGateway {
         }
         return .object(dict)
     }
-}
-
-// MARK: - Wire decoding
-
-/// Response-level fields OpenAI reports alongside every completion and
-/// stream chunk, kept as provider metadata.
-struct OpenAIResponseEnvelope: Decodable {
-    let id: String?
-    let created: Int?
-    let systemFingerprint: String?
-    let serviceTier: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case created
-        case systemFingerprint = "system_fingerprint"
-        case serviceTier = "service_tier"
-    }
-
-    /// Reported fields as a metadata map; `nil` when none were reported.
-    var metadata: [String: JSONValue]? {
-        var fields: [String: JSONValue] = [:]
-        if let id {
-            fields["id"] = .string(id)
-        }
-        if let created {
-            fields["created"] = .integer(created)
-        }
-        if let systemFingerprint {
-            fields["system_fingerprint"] = .string(systemFingerprint)
-        }
-        if let serviceTier {
-            fields["service_tier"] = .string(serviceTier)
-        }
-        return fields.isEmpty ? nil : fields
-    }
-}
-
-struct OpenAIChatResponse: Decodable {
-    let choices: [Choice]
-    let usage: OpenAIUsage?
-    let model: String?
-    let envelope: OpenAIResponseEnvelope
-
-    enum CodingKeys: String, CodingKey {
-        case choices
-        case usage
-        case model
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        choices = try container.decode([Choice].self, forKey: .choices)
-        usage = try container.decodeIfPresent(OpenAIUsage.self, forKey: .usage)
-        model = try container.decodeIfPresent(String.self, forKey: .model)
-        envelope = try OpenAIResponseEnvelope(from: decoder)
-    }
-
-    struct Choice: Decodable {
-        let message: Message
-        let finishReason: String?
-
-        enum CodingKeys: String, CodingKey {
-            case message
-            case finishReason = "finish_reason"
-        }
-    }
-
-    struct Message: Decodable {
-        let content: String?
-        let toolCalls: [OpenAIToolCall]?
-
-        enum CodingKeys: String, CodingKey {
-            case content
-            case toolCalls = "tool_calls"
-        }
-    }
-
-    func toGatewayResponse() -> LLMGatewayResponse {
-        let choice = choices.first
-        let calls = (choice?.message.toolCalls ?? []).compactMap { raw -> LLMToolCall? in
-            let arguments = OpenAIToolCall.decodeArguments(raw.function.arguments)
-            return LLMToolCall(id: raw.id, name: raw.function.name, arguments: arguments)
-        }
-        let finishReason = choice?.finishReason.flatMap { FinishReason(rawValue: $0) ?? .other }
-        return LLMGatewayResponse(
-            content: choice?.message.content ?? "",
-            toolCalls: calls,
-            thinking: nil,
-            finishReason: finishReason,
-            usage: usage?.toUsage(),
-            providerFinishReason: choice?.finishReason,
-            providerModel: model,
-            metadata: envelope.metadata,
-        )
-    }
-}
-
-struct OpenAIToolCall: Decodable {
-    let id: String?
-    let function: Function
-
-    struct Function: Decodable {
-        let name: String
-        let arguments: String
-    }
-
-    static func decodeArguments(_ raw: String) -> JSONValue {
-        guard
-            let data = raw.data(using: .utf8),
-            let value = try? JSONDecoder().decode(JSONValue.self, from: data)
-        else { return .object([:]) }
-        return value
-    }
-}
-
-struct OpenAIUsage: Decodable {
-    let promptTokens: Int?
-    let completionTokens: Int?
-    let totalTokens: Int?
-
-    enum CodingKeys: String, CodingKey {
-        case promptTokens = "prompt_tokens"
-        case completionTokens = "completion_tokens"
-        case totalTokens = "total_tokens"
-    }
-
-    func toUsage() -> Usage {
-        Usage(promptTokens: promptTokens, completionTokens: completionTokens, totalTokens: totalTokens)
-    }
-}
-
-/// The `data[].id` entries of an OpenAI-compatible `GET /v1/models` response.
-struct OpenAIModelListResponse: Decodable {
-    let data: [Entry]
-
-    struct Entry: Decodable { let id: String }
 }

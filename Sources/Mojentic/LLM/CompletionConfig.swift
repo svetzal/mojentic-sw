@@ -165,12 +165,17 @@ extension CompletionConfig {
         switch provider {
         case "ollama", "omlx":
             break
-        case "openai":
+        case "openai", OpenAIResponses.nativeAPI:
             // OpenAI has effort levels only. It has no plain "enabled", and it never
-            // accepts readable reasoning in the history.
-            guard reasoning != .enabled, reasoningProfile == nil, !retainThinking,
-                messages.allSatisfy({ $0.thinking == nil })
+            // accepts readable reasoning in the history. Only the Responses API has
+            // reasoning that a session can keep.
+            guard reasoning != .enabled, reasoningProfile == nil,
+                !retainThinking || provider == OpenAIResponses.nativeAPI
             else { throw Self.unsupportedReasoning(provider) }
+            guard messages.allSatisfy({ $0.thinking == nil }) else {
+                throw MojenticError.invalidArgument(
+                    message: "OpenAI does not accept the thinking text of an earlier message")
+            }
             return
         default:
             // Anthropic has an equivalent for every effort, and no unsigned history.

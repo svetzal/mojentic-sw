@@ -39,7 +39,10 @@ struct FirstTokenSessionTests {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let gateway = OpenAIGateway(
-            apiKey: "fixture", baseURL: server.url, client: HTTPClient(session: session))
+            apiKey: "fixture",
+            api: .chatCompletions,
+            baseURL: server.url,
+            client: HTTPClient(session: session))
         let result = try await firstTokenOutcome(boundary, gateway: gateway, recovering: false)
         try assertFirstToken(result, kind: nil, terminal: "error")
         guard case .providerError(let status, let detail) = result.failure as? MojenticError else {
@@ -67,7 +70,10 @@ struct FirstTokenSessionTests {
             configuration: server.sessionConfiguration, delegate: delegate, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let gateway = OpenAIGateway(
-            apiKey: "fixture", baseURL: server.url, client: HTTPClient(session: session))
+            apiKey: "fixture",
+            api: .chatCompletions,
+            baseURL: server.url,
+            client: HTTPClient(session: session))
         let result = try await firstTokenOutcome(boundary, gateway: gateway, recovering: false)
         #expect(delegate.sessions.withLock { $0 } == [ObjectIdentifier(session)])
         #expect(delegate.methods.withLock { $0 } == [NSURLAuthenticationMethodHTTPBasic])

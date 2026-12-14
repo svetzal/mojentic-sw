@@ -96,6 +96,7 @@ protocol RequestTransport: Sendable {
 public struct HTTPClient: Sendable, LineStreamingTransport, RequestTransport {
     private let session: URLSession
     private let requestTimeout: TimeInterval?
+    private var requiresLineEnd = false
 
     /// Create a client that issues requests through the supplied session.
     public init(session: URLSession = .shared) {
@@ -107,6 +108,16 @@ public struct HTTPClient: Sendable, LineStreamingTransport, RequestTransport {
     init(session: URLSession = .shared, requestTimeout: TimeInterval?) {
         self.session = session
         self.requestTimeout = requestTimeout
+    }
+
+    /// A copy whose measured streams yield a line only when its line feed arrives.
+    ///
+    /// A line that the connection cut short then cannot look complete. Only a line feed
+    /// ends a line, because JSON text can contain the other Unicode line separators.
+    func requiringLineEnds() -> HTTPClient {
+        var client = self
+        client.requiresLineEnd = true
+        return client
     }
 
     /// Preserve the caller's idle-timeout configuration on the isolated recovery session.
@@ -233,6 +244,7 @@ public struct HTTPClient: Sendable, LineStreamingTransport, RequestTransport {
             return AsyncThrowingStream { continuation in
                 let observer = MeasuredLineHTTP(
                     timing: timing,
+                    requiresLineEnd: requiresLineEnd,
                     continuation: continuation,
                     original: session.delegate as? any URLSessionTaskDelegate)
                 let task = Task {
@@ -261,13 +273,30 @@ public struct HTTPClient: Sendable, LineStreamingTransport, RequestTransport {
                 try assertSuccess(response: response, sampleBody: errorBody)
             }
             try assertSuccess(response: response, sampleBody: Data())
+            let requiresLineEnd = requiresLineEnd
             return AsyncThrowingStream { continuation in
                 let task = Task {
                     do {
-                        for try await line in bytes.lines {
+                        let deliver: (String) throws -> Void = { line in
                             try Task.checkCancellation()
                             timing.observe(line: line)
                             continuation.yield(line)
+                        }
+                        if requiresLineEnd {
+                            var line: [UInt8] = []
+                            for try await byte in bytes {
+                                if byte == 10 {
+                                    guard let text = String(bytes: line, encoding: .utf8) else {
+                                        throw MojenticError.invalidStreamEvent(message: "Invalid UTF-8")
+                                    }
+                                    try deliver(text)
+                                    line.removeAll(keepingCapacity: true)
+                                } else {
+                                    line.append(byte)
+                                }
+                            }
+                        } else {
+                            for try await line in bytes.lines { try deliver(line) }
                         }
                         timing.finishAttempt()
                         continuation.finish()
