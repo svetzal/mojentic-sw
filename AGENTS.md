@@ -1,34 +1,15 @@
 # Mojentic Swift — Agent Guidance
 
-## Coordinated 3.0.0 release authorization
+## 4.0.0 scope
 
-**Release authorized (Stacey, 2026-10-18).** All six ports passed their 3.0.0 readiness self-assessments and CI on `main`. Publish 3.0.0 now through `foundry release <port> --bump major`, following this file's normal release process. For this release, this lifts the coordinated release hold and any instruction in this section not to bump the version, tag or publish. The CHANGELOG `Unreleased` section becomes the 3.0.0 entry.
+The scope, the rules for every port and the release process for 4.0.0 are in
+[../RELEASE-4.0.0.md](../RELEASE-4.0.0.md). Elixir is the reference port: it lands
+first, and this port follows its behaviour where a contract is silent.
 
-Stacey authorized the coordinated major release on October 15, 2026 in
-[`mojentic-unify/RELEASE-3.0.0.md`](https://github.com/svetzal/mojentic-unify/blob/main/RELEASE-3.0.0.md).
-That authorization supersedes the September 30 coordinated 2.1.0 instructions.
-The release includes transient recovery with the October 12 amendment, native
-reasoning, and model metadata/request fidelity across all six ports.
-
-Release only when all six ports are ready, their conformance records cover
-parts 1–3, and required gates and CI pass. Keep the publication hold until
-those conditions are met. Swift's git tag is its package version; keep
-`swift-tools-version` at 6.1. Follow the coordinator's release process only
-when release work is explicitly assigned.
-
-The authorized release includes native reasoning (part 2), following
-`REASONING-PROTOTYPE-2026-10.md` and the Rust reference, and model metadata
-and request fidelity (part 3), following `MODEL-METADATA-2026-10.md`.
-Part 3 sections 3.2–3.6 request fidelity and section 1 raw-byte discovery
-invariance are implemented. The current correction implements section 2
-client-measured first-token timing, including the October 17 decisions.
-The owner decision excludes Anthropic initial empty tool input from timing;
-only nonempty input fragments start tool timing. Zero-argument calls without
-fragments retain duration only; see `CONFORMANCE-3.0.0.md`.
-Preserve recovery, native reasoning outside the specified shape alignment,
-dependencies, swift-tools-version, versions,
-tags and publication state. Foundry owns Git finalization for its isolated task
-worktrees: leave changes uncommitted and do not push or modify refs there.
+- [../OPENAI-RESPONSES.md](../OPENAI-RESPONSES.md) is binding. Report a gap or an
+  ambiguity. Do not decide a contract change here.
+- Run every gate in `.hone-gates.json` before you push.
+- Do not bump the version, tag or publish until all six ports are ready.
 
 This file provides Swift-specific guidance for AI agents working in this
 sub-project. The monorepo root `AGENTS.md` covers shared cross-port principles;
