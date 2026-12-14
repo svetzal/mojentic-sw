@@ -9,6 +9,8 @@ import Foundation
 public protocol ContextWindowManager: Sendable {
     /// Return a trimmed copy of `messages` that fits within the budget,
     /// reserving `reserving` tokens for the next assistant turn.
+    ///
+    /// Keep or remove a tool call and its results together.
     func trim(_ messages: [LLMMessage], reserving: Int) async throws -> [LLMMessage]
 }
 
@@ -16,7 +18,9 @@ public protocol ContextWindowManager: Sendable {
 /// the estimated total fits.
 ///
 /// Always preserves the system prompt and the most recent user turn so the
-/// model never loses the immediate question.
+/// model never loses the immediate question. An assistant message that calls
+/// tools leaves together with its tool results, because providers reject a
+/// history that has only one of them.
 public struct TokenBudgetContextWindowManager: ContextWindowManager {
     /// Per-model token budget used for trimming.
     public let budget: Int
@@ -50,9 +54,11 @@ public struct TokenBudgetContextWindowManager: ContextWindowManager {
                 index += 1
                 continue
             }
-            // Evict the message at `index`; subsequent indices shift left so
-            // we recompute pinned indices in the smaller list.
-            current.remove(at: index)
+            // Evict the message at `index`, with the results of any tools it
+            // called; subsequent indices shift left so we recompute pinned
+            // indices in the smaller list.
+            let results = current[(index + 1)...].prefix { $0.role == .tool }
+            current.removeSubrange(index...index + results.count)
             total = try await tokenizer.count(current, model: model)
             // Re-resolve pinned for the new layout, but stay at the same
             // logical position so we keep moving forward through the

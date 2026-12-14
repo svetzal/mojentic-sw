@@ -44,4 +44,20 @@ struct ContextWindowManagerTests {
         #expect(trimmed.contains(where: { $0.content == "only the latest matters" }))
         #expect(trimmed.first?.role == .system)
     }
+
+    @Test("evicts a tool call together with its results")
+    func evictsToolExchangeAsOneUnit() async throws {
+        let filler = String(repeating: "r", count: 40)
+        let call = LLMToolCall(id: "a", name: "look", arguments: [:])
+        let messages: [LLMMessage] = [
+            .user("first"), .assistant(toolCalls: [call, call]), .tool(callId: "a", content: filler),
+            .tool(callId: "a", content: filler), .assistant("done"), .user("latest"),
+        ]
+        for budget in 1...40 {
+            let trimmed = try await makeManager(budget: budget).trim(messages, reserving: 0)
+            let calls = trimmed.filter { $0.toolCalls != nil }.count
+            let results = trimmed.filter { $0.role == .tool }.count
+            #expect(results == calls * 2, "budget \(budget)")
+        }
+    }
 }
