@@ -107,6 +107,8 @@ move independently.
 
 - `ChatSession` no longer starts a trimmed history with a tool result whose call was
   removed. Providers reject such a history.
+- Streamed text that contains U+2028, U+2029 or U+0085 arrives whole. A stream without
+  recovery treated these characters as line ends and broke the event that held them.
 - With recovery enabled, a successful response that contains `"error": null` is no
   longer reported as a provider error.
 - With recovery enabled, a stream that ends without its terminal event has the cause

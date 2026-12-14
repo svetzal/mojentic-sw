@@ -216,7 +216,7 @@ public struct HTTPClient: Sendable, LineStreamingTransport, RequestTransport {
             return AsyncThrowingStream { continuation in
                 let task = Task {
                     do {
-                        for try await line in bytes.lines {
+                        try await Self.forEachLine(in: bytes, requiresLineEnd: false) { line in
                             try Task.checkCancellation()
                             continuation.yield(line)
                         }
@@ -282,22 +282,8 @@ public struct HTTPClient: Sendable, LineStreamingTransport, RequestTransport {
                             timing.observe(line: line)
                             continuation.yield(line)
                         }
-                        if requiresLineEnd {
-                            var line: [UInt8] = []
-                            for try await byte in bytes {
-                                if byte == 10 {
-                                    guard let text = String(bytes: line, encoding: .utf8) else {
-                                        throw MojenticError.invalidStreamEvent(message: "Invalid UTF-8")
-                                    }
-                                    try deliver(text)
-                                    line.removeAll(keepingCapacity: true)
-                                } else {
-                                    line.append(byte)
-                                }
-                            }
-                        } else {
-                            for try await line in bytes.lines { try deliver(line) }
-                        }
+                        try await Self.forEachLine(
+                            in: bytes, requiresLineEnd: requiresLineEnd, deliver: deliver)
                         timing.finishAttempt()
                         continuation.finish()
                     } catch {
@@ -310,6 +296,35 @@ public struct HTTPClient: Sendable, LineStreamingTransport, RequestTransport {
         #endif
     }
 
+    #if !canImport(FoundationNetworking)
+        /// Read lines that end with a line feed.
+        ///
+        /// `AsyncBytes.lines` also ends a line at U+2028 and the other Unicode separators,
+        /// which JSON text can contain unescaped.
+        private static func forEachLine(
+            in bytes: URLSession.AsyncBytes,
+            requiresLineEnd: Bool,
+            deliver: (String) throws -> Void,
+        ) async throws {
+            func text(_ line: [UInt8]) throws -> String {
+                if let text = String(bytes: line, encoding: .utf8) { return text }
+                guard requiresLineEnd else { return "" }
+                throw MojenticError.invalidStreamEvent(message: "Invalid UTF-8")
+            }
+            var line: [UInt8] = []
+            for try await byte in bytes {
+                guard byte == 10 else {
+                    line.append(byte)
+                    continue
+                }
+                if line.last == 13 { line.removeLast() }
+                try deliver(text(line))
+                line.removeAll(keepingCapacity: true)
+            }
+            if !line.isEmpty, !requiresLineEnd { try deliver(text(line)) }
+        }
+    #endif
+
     #if canImport(FoundationNetworking)
         /// Yield buffered bytes line by line.
         ///
@@ -317,15 +332,13 @@ public struct HTTPClient: Sendable, LineStreamingTransport, RequestTransport {
         private static func linesStream(from data: Data) -> AsyncThrowingStream<String, any Error> {
             AsyncThrowingStream { continuation in
                 let task = Task {
-                    let text = String(bytes: data, encoding: .utf8) ?? ""
-                    for line in text.split(
-                        omittingEmptySubsequences: false,
-                        whereSeparator: { $0.isNewline },
-                    ) {
+                    // Only a line feed ends a line: JSON text can contain the other separators.
+                    for line in data.split(separator: 10, omittingEmptySubsequences: false) {
                         if Task.isCancelled {
                             break
                         }
-                        continuation.yield(String(line))
+                        let text = line.last == 13 ? line.dropLast() : line
+                        continuation.yield(String(bytes: text, encoding: .utf8) ?? "")
                     }
                     continuation.finish()
                 }
