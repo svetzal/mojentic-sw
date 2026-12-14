@@ -18,9 +18,10 @@ struct NativeReasoningTests {
                 extraOptions: ["chat_template_kwargs": ["custom_template_option": true]]))
         let bytes = try #require(server.requests.withLock { $0.first })
         let body = try JSONDecoder().decode(JSONValue.self, from: bytes)
+        #expect(body.objectValue?["enable_thinking"] == false)
         #expect(
             body.objectValue?["chat_template_kwargs"] == [
-                "enable_thinking": false, "preserve_thinking": true, "custom_template_option": true,
+                "preserve_thinking": true, "custom_template_option": true,
             ])
     }
 

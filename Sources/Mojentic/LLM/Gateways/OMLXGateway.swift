@@ -37,9 +37,9 @@ import Logging
 ///
 /// ## Thinking and truncation
 ///
-/// ``CompletionConfig/reasoning`` sends boolean controls through
-/// `chat_template_kwargs.enable_thinking` and named levels through
-/// `reasoning_effort` to the model's chat template.
+/// ``CompletionConfig/reasoning`` sends boolean controls as a top-level
+/// `enable_thinking` and named levels as `reasoning_effort`, for the model's
+/// chat template.
 ///
 /// An omitted effort leaves the model default unknown. Select capabilities with
 /// ``CompletionConfig/reasoningProfile`` and opt into completed native history
@@ -366,7 +366,7 @@ public struct OMLXGateway: RecoveryStreamingGateway, EmbeddingsGateway {
         }
         if let effort = config.reasoning {
             switch effort {
-            case .disabled, .enabled: break
+            case .disabled, .enabled: dict["enable_thinking"] = .bool(effort == .enabled)
             default: dict["reasoning_effort"] = .string(effort.rawValue)
             }
         }
@@ -379,12 +379,9 @@ public struct OMLXGateway: RecoveryStreamingGateway, EmbeddingsGateway {
         for (key, value) in config.extraOptions {
             dict[key] = value
         }
-        if config.retainThinking || config.reasoning == .disabled || config.reasoning == .enabled {
+        if config.retainThinking {
             var template = dict["chat_template_kwargs"]?.objectValue ?? [:]
-            if let effort = config.reasoning, effort == .disabled || effort == .enabled {
-                template["enable_thinking"] = effort.ollamaValue
-            }
-            if config.retainThinking { template["preserve_thinking"] = true }
+            template["preserve_thinking"] = true
             dict["chat_template_kwargs"] = .object(template)
         }
         return .object(dict)

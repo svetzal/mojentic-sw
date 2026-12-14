@@ -73,9 +73,8 @@ struct NativeReasoningContract {
             let body = try #require(JSONDecoder().decode(JSONValue.self, from: bytes).objectValue)
             if omlx {
                 #expect(body["reasoning_effort"] == expected["reasoning_effort"])
-                #expect(
-                    body["chat_template_kwargs"]?.objectValue?["enable_thinking"]
-                        == expected["enable_thinking"])
+                #expect(body["enable_thinking"] == expected["enable_thinking"])
+                #expect(body["chat_template_kwargs"]?.objectValue?["enable_thinking"] == nil)
                 #expect(
                     body["chat_template_kwargs"]?.objectValue?["preserve_thinking"] == (retain ? true : nil))
                 #expect(body["think"] == nil)

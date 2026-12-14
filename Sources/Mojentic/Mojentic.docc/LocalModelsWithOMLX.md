@@ -170,7 +170,7 @@ Passing an explicit empty `apiKey` disables authentication, even when
 Choose controls explicitly; an omitted effort does not imply a known default.
 Use `.disabled` or `.enabled` for boolean controls, or `.low`, `.medium`, `.high`
 and `.xhigh` for exact named levels. Ollama sends booleans or strings in `think`;
-oMLX sends boolean controls in `chat_template_kwargs.enable_thinking` and named
+oMLX sends boolean controls as a top-level `enable_thinking` and named
 levels in `reasoning_effort`. Structured output and recovery use the same controls.
 
 ```swift
