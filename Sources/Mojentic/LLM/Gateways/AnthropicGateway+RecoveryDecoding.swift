@@ -5,7 +5,7 @@ import Foundation
         /// Validate only opt-in responses; legacy finish handling remains unchanged.
         static func decodeRecoveryMessage(_ data: Data) throws -> LLMGatewayResponse {
             let root = try JSONDecoder().decode(JSONValue.self, from: data)
-            if let error = root.objectValue?["error"] {
+            if let error = root.objectValue?.reportedError {
                 throw MojenticError.providerError(status: nil, detail: error)
             }
             let wire = try JSONDecoder().decode(AnthropicMessageResponse.self, from: data)

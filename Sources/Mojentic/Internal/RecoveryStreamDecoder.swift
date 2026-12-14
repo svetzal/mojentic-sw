@@ -157,7 +157,7 @@ final class RecoveryStreamDecoder: @unchecked Sendable {
             guard let object = try JSONDecoder().decode(JSONValue.self, from: data).objectValue else {
                 throw MojenticError.invalidStreamEvent(message: "Expected object")
             }
-            if let error = object["error"] {
+            if let error = object.reportedError {
                 throw MojenticError.providerError(status: nil, detail: error)
             }
             frameIndex += 1

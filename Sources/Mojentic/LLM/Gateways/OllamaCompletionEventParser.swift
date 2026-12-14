@@ -45,7 +45,7 @@ struct OllamaCompletionEventParser: CompletionEventParser {
             let object = (try? JSONDecoder().decode(JSONValue.self, from: data))?.objectValue,
             let frame = try? JSONDecoder().decode(OllamaResponseEvidence.self, from: data)
         else { return terminate(.error(.invalidStreamEvent(message: trimmed))) }
-        if let error = object["error"] {
+        if let error = object.reportedError {
             return terminate(.error(.providerError(status: nil, detail: error)))
         }
         guard

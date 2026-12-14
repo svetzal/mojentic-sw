@@ -136,7 +136,7 @@ final class StreamMeasurement: @unchecked Sendable {
         else { return }
         defer {
             if object["done"] == .bool(true) || object["type"] == .string("message_stop")
-                || object["error"] != nil
+                || object.reportedError != nil
             {
                 ended = true
             }

@@ -15,7 +15,7 @@ struct RecoveryProviderMetadata {
     func code(from body: Data, provider: RecoveryProvider, cause: (any Error)?) -> String? {
         let value = try? JSONDecoder().decode(JSONValue.self, from: body)
         let detail: JSONValue?
-        if let error = value?.objectValue?["error"] {
+        if let error = value?.objectValue?.reportedError {
             detail = error
         } else if let error = cause as? MojenticError, case .providerError(_, let errorDetail) = error {
             detail = errorDetail

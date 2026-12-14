@@ -36,7 +36,7 @@ struct OpenAICompletionEventParser: CompletionEventParser {
         guard let object = (try? JSONDecoder().decode(JSONValue.self, from: data))?.objectValue else {
             return terminate(.error(.invalidStreamEvent(message: payload)))
         }
-        if let error = object["error"] {
+        if let error = object.reportedError {
             return terminate(.error(.providerError(status: nil, detail: error)))
         }
         guard

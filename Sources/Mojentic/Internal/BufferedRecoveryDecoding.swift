@@ -25,13 +25,15 @@ extension BufferedRecovery {
             case .cancelled: .cancellation
             default: .transport
             }
+        } else if reportsError(result.body) {
+            .providerResponse
         } else {
-            if (try? JSONDecoder().decode(JSONValue.self, from: result.body))?.objectValue?["error"] != nil {
-                .providerResponse
-            } else {
-                .protocolFailure
-            }
+            .protocolFailure
         }
+    }
+
+    private static func reportsError(_ body: Data) -> Bool {
+        (try? JSONDecoder().decode(JSONValue.self, from: body))?.objectValue?.reportedError != nil
     }
 
     static func semanticEvidence(_ data: Data, provider: RecoveryProvider) -> RecoverySemanticProgress {

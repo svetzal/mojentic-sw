@@ -49,6 +49,14 @@ public enum JSONValue: Sendable, Hashable {
     }
 }
 
+extension [String: JSONValue] {
+    /// The provider's `error` payload; an explicit `null` reports no error.
+    var reportedError: JSONValue? {
+        guard let error = self["error"], error != .null else { return .none }
+        return error
+    }
+}
+
 extension JSONValue: Codable {
     /// Decode a `JSONValue` from any single-value Codable container.
     public init(from decoder: any Decoder) throws {
