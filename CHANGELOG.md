@@ -10,6 +10,8 @@ move independently.
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-14
+
 ### Breaking changes and migration
 
 1. **`OpenAIGateway` uses the OpenAI Responses API** (`/responses`). OpenAI's newer
