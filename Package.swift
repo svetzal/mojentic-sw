@@ -53,6 +53,7 @@ let package = Package(
         .executable(name: "AnthropicSimple", targets: ["AnthropicSimple"]),
         .executable(name: "OMLXChat", targets: ["OMLXChat"]),
         .executable(name: "RecoveryExample", targets: ["RecoveryExample"]),
+        .executable(name: "OpenAIResponsesTools", targets: ["OpenAIResponsesTools"]),
     ],
     traits: [
         .default(enabledTraits: ["ollama"]),
@@ -117,6 +118,11 @@ let package = Package(
             name: "ChatSessionExample",
             dependencies: ["Mojentic"],
             path: "Examples/ChatSessionExample",
+        ),
+        .executableTarget(
+            name: "OpenAIResponsesTools",
+            dependencies: ["Mojentic"],
+            path: "Examples/OpenAIResponsesTools",
         ),
         .executableTarget(
             name: "ChatSessionWithTool",
