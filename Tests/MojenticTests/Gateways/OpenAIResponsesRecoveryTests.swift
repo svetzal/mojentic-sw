@@ -159,7 +159,7 @@ struct OpenAIResponsesRecoveryTests {
             #"{"choices":[{"message":{"content":"a"},"delta":{"content":"a"},"finish_reason":"stop"}]}"#
         let server = try InProcessHTTPFixture(
             api == .responses ? bodies : [streaming ? "data: \(chat)\n\ndata: [DONE]\n\n" : chat])
-        let gateway = OpenAIGateway(apiKey: "key", api: api, baseURL: server.url, client: server.client)
+        let gateway = server.openAIGateway(api)
         let store = EventStore()
         let broker = LLMBroker(gateway: gateway, tracer: EventStoreTracer(store: store))
         let tools = [LookupBalance()]

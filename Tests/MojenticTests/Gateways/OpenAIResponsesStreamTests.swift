@@ -194,7 +194,7 @@ struct OpenAIResponsesStreamTests {
         }
     }
 
-    @Test(arguments: ResponsesStreamMode.allCases)
+    @Test(arguments: ResponsesStreamMode.readingBytes)
     func textThatIsNotUTF8IsAnError(_ mode: ResponsesStreamMode) async throws {
         let bytes = try Data(Self.delta("a").utf8) + [0xFF, 0x0A] + Data(Self.answer().utf8)
         let server = try InProcessHTTPFixture(replies: [RecoveryReply(body: "", bytes: bytes)])

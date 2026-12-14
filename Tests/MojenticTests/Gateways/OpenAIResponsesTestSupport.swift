@@ -119,11 +119,25 @@ extension InProcessHTTPFixture {
 
     /// The default gateway, with every request in this process.
     func responsesGateway(_ policy: CompletionRecoveryPolicy? = nil) -> OpenAIGateway {
-        OpenAIGateway(
-            apiKey: "credential-sentinel",
-            baseURL: url,
-            client: client,
-            recovery: policy.map { isolated(reportingDeliveries(to: self, $0)) })
+        openAIGateway(.responses, policy)
+    }
+
+    func openAIGateway(_ api: OpenAIAPI, _ policy: CompletionRecoveryPolicy? = nil) -> OpenAIGateway {
+        let recovery = policy.map { isolated(reportingDeliveries(to: self, $0)) }
+        #if canImport(FoundationNetworking)
+            // FoundationNetworking does not give the bytes of a custom URLProtocol to a task delegate.
+            return OpenAIGateway(
+                apiKey: "credential-sentinel",
+                api: api,
+                baseURL: url,
+                client: client,
+                lineTransport: self,
+                recovery: recovery,
+            )
+        #else
+            return OpenAIGateway(
+                apiKey: "credential-sentinel", api: api, baseURL: url, client: client, recovery: recovery)
+        #endif
     }
 
     func bodies() throws -> [[String: JSONValue]] {
@@ -142,6 +156,15 @@ extension InProcessHTTPFixture {
 /// A public streaming API, with or without recovery.
 enum ResponsesStreamMode: String, CaseIterable, CustomTestStringConvertible {
     case gateway, gatewayRecovering, events, eventsRecovering
+
+    /// The modes in which the fixture's bytes go through Mojentic's own line reader.
+    static var readingBytes: [Self] {
+        #if canImport(FoundationNetworking)
+            return [.gatewayRecovering, .eventsRecovering]
+        #else
+            return allCases
+        #endif
+    }
 
     var singleTurn: Bool { self == .events || self == .eventsRecovering }
     var recovers: Bool { self == .gatewayRecovering || self == .eventsRecovering }
