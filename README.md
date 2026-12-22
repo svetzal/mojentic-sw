@@ -11,7 +11,7 @@ Mojentic provides a clean abstraction over multiple LLM providers with tool
 support, structured output generation, streaming, an event-driven agent system,
 and realtime voice — all built natively on Swift Concurrency.
 
-> **Status: 4.0.0 — production.** All four layers (LLM, Tracer, Agents,
+> **Status: 4.0.1 — production.** All four layers (LLM, Tracer, Agents,
 > Realtime Voice) ship at cross-port parity. Realtime Voice is the 2.0
 > line across all Mojentic ports. See `SWIFT.md` in the `mojentic-unify`
 > monorepo for the original plan and parity notes.
@@ -73,7 +73,7 @@ Add to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/svetzal/mojentic-sw.git", from: "4.0.0")
+    .package(url: "https://github.com/svetzal/mojentic-sw.git", from: "4.0.1")
 ]
 ```
 
@@ -83,7 +83,7 @@ providers via traits:
 ```swift
 .package(
     url: "https://github.com/svetzal/mojentic-sw.git",
-    from: "4.0.0",
+    from: "4.0.1",
     traits: ["openai", "ollama", "anthropic"]
 )
 ```

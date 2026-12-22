@@ -10,6 +10,8 @@ move independently.
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-22
+
 ### Security
 
 - `FilesystemGateway` and the file tools refuse a path whose symbolic links lead
