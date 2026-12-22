@@ -2,10 +2,24 @@ import Foundation
 
 /// Sandbox-rooted filesystem gateway shared by the file-tool cluster.
 ///
-/// All paths supplied by tools are resolved relative to `rootURL`. Any path
-/// that resolves outside that root (via `..` segments or absolute paths) is
-/// rejected with ``MojenticError/invalidArgument(message:)`` — the sandbox
-/// is a security boundary.
+/// All paths supplied by tools are resolved relative to `rootURL`. An absolute
+/// path is also read below the root: `/a.txt` is `a.txt` in the sandbox. Each
+/// path is checked twice: as written, and after its symbolic links are
+/// followed. A path that leaves the root in either form is rejected with
+/// ``MojenticError/invalidArgument(message:)``. The sandbox is a security
+/// boundary. Links that stay inside work.
+///
+/// ``delete(_:)`` and ``move(from:to:)`` act on a link itself, and not on its
+/// target.
+///
+/// The sandbox has these limits:
+///
+/// - The check and the use of a path are separate steps. Another process that
+///   can change the sandbox can put a link there between them.
+/// - A hard link to an outside file looks like any other file.
+///
+/// Where untrusted processes can write to the directory, use the isolation of
+/// the operating system too.
 public struct FilesystemGateway: Sendable {
     /// Sandbox root every relative path resolves under.
     public let rootURL: URL
@@ -25,51 +39,100 @@ public struct FilesystemGateway: Sendable {
 
     /// Resolve `relativePath` against the sandbox root.
     ///
-    /// Throws when the resolved path escapes the sandbox.
+    /// The path does not have to exist. The result is the path as written, with
+    /// its links not replaced. Throws when the path, or the place that its links
+    /// lead to, is outside the sandbox.
     public func resolve(_ relativePath: String) throws -> URL {
-        let trimmed = relativePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidate = rootURL.appendingPathComponent(trimmed).standardizedFileURL
-        let rootPath = rootURL.path
-        let candidatePath = candidate.path
-        guard candidatePath == rootPath || candidatePath.hasPrefix(rootPath + "/") else {
-            throw MojenticError.invalidArgument(message: "Path '\(relativePath)' escapes the sandbox")
+        let path = try writtenPath(relativePath)
+        _ = try location(of: relativePath)
+        return URL(fileURLWithPath: path)
+    }
+
+    /// The absolute path as written, checked without following its links.
+    private func writtenPath(_ relativePath: String) throws -> String {
+        let path = SandboxPath.join(
+            rootURL.path,
+            relativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        // The system ends a path at a null character, so the check would see another path.
+        guard !relativePath.utf8.contains(0), SandboxPath.isWithin(rootURL.path, path) else {
+            throw escapes(relativePath)
         }
-        return candidate
+        return path
+    }
+
+    /// The place that `relativePath` leads to when all its links are followed.
+    private func location(of relativePath: String) throws -> String {
+        try checkedLocation(of: writtenPath(relativePath), for: relativePath)
+    }
+
+    /// The place of the entry at `relativePath`, which can itself be a link.
+    ///
+    /// Follows the links in the parent path only.
+    private func entryLocation(of relativePath: String) throws -> String {
+        let path = try writtenPath(relativePath)
+        // The root has no parent in the sandbox to check.
+        guard !SandboxPath.isWithin(path, rootURL.path), let (parent, name) = SandboxPath.split(path) else {
+            return path
+        }
+        return try checkedLocation(of: parent, for: relativePath) + "/" + name
+    }
+
+    private func checkedLocation(of path: String, for relativePath: String) throws -> String {
+        guard
+            let root = SandboxPath.followingLinks(rootURL.path),
+            let location = SandboxPath.followingLinks(path)
+        else {
+            throw MojenticError.invalidArgument(message: "Path '\(relativePath)' cannot be resolved")
+        }
+        guard SandboxPath.isWithin(root, location) else { throw escapes(relativePath) }
+        return location
+    }
+
+    private func escapes(_ relativePath: String) -> MojenticError {
+        .invalidArgument(message: "Path '\(relativePath)' escapes the sandbox")
     }
 
     /// List entries (files + directories) directly under `relativePath`.
+    ///
+    /// The list has the name of every entry, also of a link that leads outside.
     public func list(_ relativePath: String) throws -> [String] {
-        let url = try resolve(relativePath)
-        let entries = try manager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
-        return entries.map(\.lastPathComponent).sorted()
+        try manager.contentsOfDirectory(atPath: location(of: relativePath)).sorted()
     }
 
-    /// Walk `relativePath` recursively, returning every regular file path
-    /// relative to the sandbox root.
+    /// Walk `relativePath` recursively, returning every file path relative to
+    /// the sandbox root.
+    ///
+    /// The walk does not enter linked directories. It skips links that lead
+    /// outside the sandbox, lead nowhere or form a loop.
     public func listAll(_ relativePath: String) throws -> [String] {
-        let url = try resolve(relativePath)
-        let rootPrefix = rootURL.path + "/"
-        guard let enumerator = manager.enumerator(at: url, includingPropertiesForKeys: nil) else { return [] }
+        let start = try writtenPath(relativePath)
+        guard let entries = try manager.enumerator(atPath: location(of: relativePath)) else { return [] }
         var results: [String] = []
-        for case let entry as URL in enumerator {
-            var isDir: ObjCBool = false
-            guard manager.fileExists(atPath: entry.path, isDirectory: &isDir), !isDir.boolValue else {
+        while let entry = entries.nextObject() as? String {
+            let path = SandboxPath.join(start, entry)
+            switch entries.fileAttributes?[.type] as? FileAttributeType {
+            case .typeDirectory:
                 continue
-            }
-            let standardised = entry.standardizedFileURL.path
-            if standardised.hasPrefix(rootPrefix) {
-                results.append(String(standardised.dropFirst(rootPrefix.count)))
-            } else if standardised == rootURL.path {
-                results.append("")
+            case .typeSymbolicLink where !leadsToFile(path):
+                continue
+            default:
+                results.append(SandboxPath.relative(path, to: rootURL.path))
             }
         }
         return results.sorted()
     }
 
+    /// Whether a link leads to an existing entry in the sandbox that is not a directory.
+    private func leadsToFile(_ link: String) -> Bool {
+        guard let target = try? checkedLocation(of: link, for: link) else { return false }
+        var isDirectory: ObjCBool = false
+        return manager.fileExists(atPath: target, isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
+
     /// Read a UTF-8 text file at `relativePath`.
     public func read(_ relativePath: String) throws -> String {
-        let url = try resolve(relativePath)
-        let data = try Data(contentsOf: url)
+        let data = try Data(contentsOf: URL(fileURLWithPath: location(of: relativePath)))
         guard let text = String(data: data, encoding: .utf8) else {
             throw MojenticError.invalidArgument(message: "File '\(relativePath)' is not valid UTF-8")
         }
@@ -77,8 +140,11 @@ public struct FilesystemGateway: Sendable {
     }
 
     /// Write `content` to `relativePath`, creating parent directories as needed.
+    ///
+    /// When `relativePath` is a link, this writes its target and keeps the link.
     public func write(_ relativePath: String, content: String) throws {
-        let url = try resolve(relativePath)
+        // An atomic write replaces the entry at its path, so give it the target of a link.
+        let url = try URL(fileURLWithPath: location(of: relativePath))
         let parent = url.deletingLastPathComponent()
         try manager.createDirectory(at: parent, withIntermediateDirectories: true)
         guard let data = content.data(using: .utf8) else {
@@ -90,30 +156,35 @@ public struct FilesystemGateway: Sendable {
     }
 
     /// Delete the file or directory at `relativePath`.
+    ///
+    /// Deletes a link itself, and not its target.
     public func delete(_ relativePath: String) throws {
-        let url = try resolve(relativePath)
-        try manager.removeItem(at: url)
+        try manager.removeItem(atPath: entryLocation(of: relativePath))
     }
 
     /// Move/rename `from` to `to` (both relative to the sandbox root).
+    ///
+    /// Moves a link itself, and not its target.
     public func move(from: String, to destination: String) throws {
-        let fromURL = try resolve(from)
-        let toURL = try resolve(destination)
-        let parent = toURL.deletingLastPathComponent()
-        try manager.createDirectory(at: parent, withIntermediateDirectories: true)
-        try manager.moveItem(at: fromURL, to: toURL)
+        let source = try entryLocation(of: from)
+        // The move itself does not follow a link at the destination, but its fallback copy could.
+        _ = try location(of: destination)
+        let target = try URL(fileURLWithPath: entryLocation(of: destination))
+        try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try manager.moveItem(atPath: source, toPath: target.path)
     }
 
     /// Create the directory at `relativePath` (including intermediates).
     public func createDirectory(_ relativePath: String) throws {
-        let url = try resolve(relativePath)
-        try manager.createDirectory(at: url, withIntermediateDirectories: true)
+        try manager.createDirectory(
+            atPath: location(of: relativePath),
+            withIntermediateDirectories: true
+        )
     }
 
-    /// Whether anything exists at `relativePath`.
+    /// Whether anything exists at `relativePath`, after its links are followed.
     public func exists(_ relativePath: String) throws -> Bool {
-        let url = try resolve(relativePath)
-        return manager.fileExists(atPath: url.path)
+        try manager.fileExists(atPath: location(of: relativePath))
     }
 }
 

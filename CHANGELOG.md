@@ -10,6 +10,21 @@ move independently.
 
 ## [Unreleased]
 
+### Security
+
+- `FilesystemGateway` and the file tools refuse a path whose symbolic links lead
+  outside the sandbox, also for new files and folders. Before, they checked only
+  the path as written. Links that stay inside work. `delete` and `move` act on a
+  link itself, so a link that leads outside can still be deleted or moved.
+- `FilesystemGateway.listAll` skips links that lead outside the sandbox.
+
+### Changed
+
+- `FilesystemGateway.write` to a link inside the sandbox changes the target and
+  keeps the link. Before, it replaced the link with a file.
+- `FilesystemGateway.list` and `listAll` accept a path that is a link to a folder
+  inside the sandbox.
+
 ## [4.0.0] - 2026-12-14
 
 ### Breaking changes and migration

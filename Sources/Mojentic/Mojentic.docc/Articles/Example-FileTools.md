@@ -14,9 +14,38 @@ The `FileTools` cluster pairs a single ``FilesystemGateway`` (a
 sandbox-rooted wrapper around `FileManager`) with eight ``LLMTool``
 implementations: list, recursive list, read, write, delete, move,
 create-directory, and exists. Every path supplied by the LLM resolves
-relative to the sandbox root, and any path that escapes the root
-(through `..` traversal or an absolute path) is rejected with
-``MojenticError/invalidArgument(message:)``.
+relative to the sandbox root, also an absolute path: `/notes/a.txt` is
+`notes/a.txt` in the sandbox.
+
+## Security
+
+The gateway refuses a path that leads outside the sandbox with
+``MojenticError/invalidArgument(message:)``. It checks the path as written, and
+again after it follows the symbolic links in it. This includes the paths of new
+files and folders.
+
+Symbolic links that stay inside the sandbox work:
+
+- Reading, writing and listing follow a link. A write changes the target and
+  keeps the link.
+- Deleting and moving act on the link itself, and not on its target. You can
+  thus also delete a link that leads outside.
+- `list_all_files` lists a link to a file in the sandbox. It does not enter
+  linked folders, and it skips links that lead outside, lead nowhere or form a
+  loop.
+- `list_files` shows the name of every entry, also of a link that leads outside.
+  The target stays closed.
+
+The sandbox has these limits:
+
+- The gateway checks a path and then uses it. Another process that can change
+  the sandbox can put a link there between the two steps.
+- A hard link to an outside file looks like any other file.
+- The root is part of the sandbox. Deleting `.` or an empty path deletes the
+  root and everything in it.
+
+If untrusted processes can write to the directory, use the isolation of the
+operating system too, such as a container.
 
 ## Wiring up
 
@@ -82,8 +111,9 @@ struct CopyFileTool: LLMTool {
 }
 ```
 
-The gateway's `resolve(_:)` enforces the sandbox before you ever touch
-the underlying filesystem.
+The gateway's `resolve(_:)` checks the path and its links before you touch the
+underlying filesystem. It returns the path as written, with its links not
+replaced.
 
 ## See Also
 
