@@ -237,6 +237,107 @@ struct FileSandboxLinkEntryTests {
     }
 }
 
+@Suite("File sandbox: the root itself")
+struct FileSandboxRootTests {
+    private static let rootPaths = [".", "", " \n", "/", "./", "sub/..", "link/.."]
+
+    private func makeBox(linkedRoot: Bool) throws -> SandboxFixture {
+        let box = try SandboxFixture(linkedRoot: linkedRoot)
+        try box.addFile("sub/a.txt")
+        try box.link("link", to: "sub")
+        return box
+    }
+
+    /// Prove that the root, its content and a link to it are all still there.
+    private func expectUntouched(_ box: SandboxFixture, linkedRoot: Bool) throws {
+        #expect(try box.fs.list(".") == ["link", "sub"])
+        #expect(try box.fs.read("sub/a.txt") == "text")
+        let target = try? FileManager.default.destinationOfSymbolicLink(atPath: box.root.path)
+        #expect(target == (linkedRoot ? "root" : nil))
+    }
+
+    @Test("the root cannot be deleted", arguments: rootPaths, [false, true])
+    func delete(path: String, linkedRoot: Bool) throws {
+        let box = try makeBox(linkedRoot: linkedRoot)
+        defer { box.remove() }
+
+        expectRefused { try box.fs.delete(path) }
+        try expectUntouched(box, linkedRoot: linkedRoot)
+    }
+
+    @Test("the root cannot be moved", arguments: rootPaths, [false, true])
+    func moveFrom(path: String, linkedRoot: Bool) throws {
+        let box = try makeBox(linkedRoot: linkedRoot)
+        defer { box.remove() }
+
+        expectRefused { try box.fs.move(from: path, to: "new/moved") }
+        try expectUntouched(box, linkedRoot: linkedRoot)
+    }
+
+    @Test("nothing can be moved onto the root", arguments: rootPaths, [false, true])
+    func moveOnto(path: String, linkedRoot: Bool) throws {
+        let box = try makeBox(linkedRoot: linkedRoot)
+        defer { box.remove() }
+
+        expectRefused { try box.fs.move(from: "sub/a.txt", to: path) }
+        try expectUntouched(box, linkedRoot: linkedRoot)
+    }
+
+    @Test("the root cannot be deleted or moved through a link to its parent")
+    func throughParentLink() throws {
+        let box = try SandboxFixture()
+        defer { box.remove() }
+        try box.addFile("a.txt")
+        try box.link("above", to: "..")
+
+        expectRefused { try box.fs.delete("above/root") }
+        expectRefused { try box.fs.move(from: "above/root", to: "moved") }
+        #expect(try box.fs.read("a.txt") == "text")
+    }
+
+    @Test("a link to the root can be deleted, and the root stays")
+    func linkToRoot() throws {
+        let box = try SandboxFixture()
+        defer { box.remove() }
+        try box.addFile("sub/a.txt")
+        try box.link("sub/up", to: "..")
+
+        #expect(throws: (any Error).self) { try box.fs.move(from: "sub/a.txt", to: "sub/up") }
+        #expect(box.linkTarget("sub/up") == "..")
+        try box.fs.delete("sub/up/sub/up/")
+
+        #expect(box.linkTarget("sub/up") == nil)
+        #expect(try box.fs.read("sub/a.txt") == "text")
+    }
+
+    @Test("the tools return the refusal with its reason")
+    func tools() async throws {
+        let box = try makeBox(linkedRoot: false)
+        defer { box.remove() }
+        let isRootRefusal: @Sendable (any Error) -> Bool = { error in
+            guard case MojenticError.invalidArgument(let message) = error else { return false }
+            return message == "Path '.' is the sandbox root, which cannot be deleted, moved or replaced"
+        }
+
+        await #expect {
+            _ = try await DeleteFileTool(fs: box.fs).execute(arguments: ["path": "."])
+        } throws: {
+            isRootRefusal($0)
+        }
+        await #expect {
+            _ = try await MoveFileTool(fs: box.fs).execute(arguments: ["from": ".", "to": "new"])
+        } throws: {
+            isRootRefusal($0)
+        }
+        await #expect {
+            _ = try await MoveFileTool(fs: box.fs).execute(arguments: ["from": "sub/a.txt", "to": "."])
+        } throws: {
+            isRootRefusal($0)
+        }
+        try expectUntouched(box, linkedRoot: false)
+    }
+}
+
 @Suite("File sandbox: paths that stay inside")
 struct FileSandboxInsideTests {
     @Test("inside links work for every operation", arguments: [false, true])

@@ -10,7 +10,7 @@ import Foundation
 /// boundary. Links that stay inside work.
 ///
 /// ``delete(_:)`` and ``move(from:to:)`` act on a link itself, and not on its
-/// target.
+/// target. They refuse the root itself, in any spelling.
 ///
 /// The sandbox has these limits:
 ///
@@ -68,12 +68,15 @@ public struct FilesystemGateway: Sendable {
 
     /// The place of the entry at `relativePath`, which can itself be a link.
     ///
-    /// Follows the links in the parent path only.
+    /// Follows the links in the parent path only. Refuses the root, because its
+    /// entry is in a directory outside the sandbox.
     private func entryLocation(of relativePath: String) throws -> String {
         let path = try writtenPath(relativePath)
-        // The root has no parent in the sandbox to check.
         guard !SandboxPath.isWithin(path, rootURL.path), let (parent, name) = SandboxPath.split(path) else {
-            return path
+            throw MojenticError.invalidArgument(
+                message: "Path '\(relativePath)' is the sandbox root, "
+                    + "which cannot be deleted, moved or replaced"
+            )
         }
         return try checkedLocation(of: parent, for: relativePath) + "/" + name
     }
@@ -157,14 +160,14 @@ public struct FilesystemGateway: Sendable {
 
     /// Delete the file or directory at `relativePath`.
     ///
-    /// Deletes a link itself, and not its target.
+    /// Deletes a link itself, and not its target. Refuses the sandbox root.
     public func delete(_ relativePath: String) throws {
         try manager.removeItem(atPath: entryLocation(of: relativePath))
     }
 
     /// Move/rename `from` to `to` (both relative to the sandbox root).
     ///
-    /// Moves a link itself, and not its target.
+    /// Moves a link itself, and not its target. Refuses the sandbox root as either path.
     public func move(from: String, to destination: String) throws {
         let source = try entryLocation(of: from)
         // The move itself does not follow a link at the destination, but its fallback copy could.

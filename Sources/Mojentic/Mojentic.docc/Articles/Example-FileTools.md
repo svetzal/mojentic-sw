@@ -30,6 +30,8 @@ Symbolic links that stay inside the sandbox work:
   keeps the link.
 - Deleting and moving act on the link itself, and not on its target. You can
   thus also delete a link that leads outside.
+- Deleting and moving refuse the sandbox root itself, for example `.`, `/` or an
+  empty path. Nothing can be moved onto the root.
 - `list_all_files` lists a link to a file in the sandbox. It does not enter
   linked folders, and it skips links that lead outside, lead nowhere or form a
   loop.
@@ -41,8 +43,6 @@ The sandbox has these limits:
 - The gateway checks a path and then uses it. Another process that can change
   the sandbox can put a link there between the two steps.
 - A hard link to an outside file looks like any other file.
-- The root is part of the sandbox. Deleting `.` or an empty path deletes the
-  root and everything in it.
 
 If untrusted processes can write to the directory, use the isolation of the
 operating system too, such as a container.

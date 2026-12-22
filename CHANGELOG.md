@@ -17,6 +17,8 @@ move independently.
   the path as written. Links that stay inside work. `delete` and `move` act on a
   link itself, so a link that leads outside can still be deleted or moved.
 - `FilesystemGateway.listAll` skips links that lead outside the sandbox.
+- `FilesystemGateway.delete` and `move`, and their tools, refuse the sandbox root
+  itself. Before, deleting `.` or an empty path deleted the whole sandbox.
 
 ### Changed
 
