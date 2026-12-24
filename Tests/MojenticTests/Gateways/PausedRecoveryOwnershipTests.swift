@@ -34,6 +34,44 @@ final class RecoveryConsumerPause: @unchecked Sendable {
     }
 }
 
+/// Holds the second gateway event until the test has cancelled the consumer.
+///
+/// A session relay reads eagerly, so without this gate the scheduler decides how many
+/// events it accepts before cancellation, including a completed tool call.
+private final class RecoveryGatewayGate: Sendable {
+    private let enabled: Bool
+    private let sends = RecoveryLocked(0)
+    private let arrived = AsyncStream<Void>.makeStream()
+    private let cancelled = RecoveryConsumerPause()
+
+    init(enabled: Bool) {
+        self.enabled = enabled
+    }
+
+    func beforeRegistration() async {
+        guard enabled, RecoveryDeliveryScheduling.sender == "gateway" else { return }
+        let number = sends.withLock { count in
+            count += 1
+            return count
+        }
+        if number == 2 {
+            arrived.continuation.yield(())
+            await cancelled.wait()
+        }
+    }
+
+    /// Returns once the relay has accepted the first event and the second is held.
+    func waitForHeldEvent() async {
+        guard enabled else { return }
+        var iterator = arrived.stream.makeAsyncIterator()
+        _ = await iterator.next()
+    }
+
+    func release() {
+        cancelled.resume()
+    }
+}
+
 @Suite(.serialized)
 struct PausedRecoveryOwnershipTests {
     private enum RetainedStream: Sendable {
@@ -108,6 +146,8 @@ struct PausedRecoveryOwnershipTests {
                 await producerPause.wait()
             }
         }
+        let gate = RecoveryGatewayGate(
+            enabled: path == "session" && phase == "terminal" && !scenario.delayIteration)
         let retained = RecoveryLocked<RetainedStream?>(nil)
         let finished: @Sendable (String) -> Void = { type in
             if type == "Mojentic.StreamEvent" {
@@ -120,25 +160,23 @@ struct PausedRecoveryOwnershipTests {
         let broker = LLMBroker(gateway: gateway)
         let chat = ChatSession(broker: broker, model: "fixture", tools: tools)
         let task = Task {
-            try await RecoveryDeliveryScheduling.$beforeSessionIteration.withValue(beforeIteration) {
-                try await RecoveryDeliveryScheduling.$finished.withValue(finished) {
-                    try await withRecoveryStreamCancellation {
-                        let stream = try publicStream(
-                            boundary, path: path, gateway: gateway, broker: broker, chat: chat, tools: tools,
-                        )
-                        retained.withLock { $0 = stream }
-                        var wire = wireReady.stream.makeAsyncIterator()
-                        _ = await wire.next()
-                        ready.continuation.yield(())
-                        await pause.wait()
-                        withExtendedLifetime(stream) {}
-                    }
-                }
+            try await scheduled(gate: gate, beforeIteration: beforeIteration, finished: finished) {
+                let stream = try publicStream(
+                    boundary, path: path, gateway: gateway, broker: broker, chat: chat, tools: tools,
+                )
+                retained.withLock { $0 = stream }
+                var wire = wireReady.stream.makeAsyncIterator()
+                _ = await wire.next()
+                await gate.waitForHeldEvent()
+                ready.continuation.yield(())
+                await pause.wait()
+                withExtendedLifetime(stream) {}
             }
         }
         var signal = ready.stream.makeAsyncIterator()
         _ = await signal.next()
         task.cancel()
+        gate.release()
         // Cleanup and FIN must occur with the public stream and consumer still held.
         var cleanupSignal = cleanup.stream.makeAsyncIterator()
         _ = await cleanupSignal.next()
@@ -170,6 +208,22 @@ struct PausedRecoveryOwnershipTests {
         #expect(calls.value.withLock { $0 } == 0)
         pause.resume()
         try await task.value
+    }
+
+    private func scheduled(
+        gate: RecoveryGatewayGate,
+        beforeIteration: @escaping @Sendable () async -> Void,
+        finished: @escaping @Sendable (String) -> Void,
+        operation: @Sendable () async throws -> Void,
+    ) async throws {
+        let beforeRegistration: @Sendable (String) async -> Void = { _ in await gate.beforeRegistration() }
+        try await RecoveryDeliveryScheduling.$beforeSenderRegistration.withValue(beforeRegistration) {
+            try await RecoveryDeliveryScheduling.$beforeSessionIteration.withValue(beforeIteration) {
+                try await RecoveryDeliveryScheduling.$finished.withValue(finished) {
+                    try await withRecoveryStreamCancellation(operation: operation)
+                }
+            }
+        }
     }
 
     private func publicStream(
